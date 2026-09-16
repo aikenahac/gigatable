@@ -1,9 +1,11 @@
+import { useCallback } from "react";
 import {
   useLoaderData,
+  useNavigate,
   type LoaderFunctionArgs,
   type MetaFunction,
 } from "react-router";
-import App from "../app";
+import { LandingPage } from "../pages/landing-page";
 import { getJsonLdForRoute } from "../site/seo";
 import { buildSiteMeta, loadSiteData } from "./site-data";
 
@@ -19,12 +21,19 @@ export const meta: MetaFunction<typeof loader> = ({ data }) => {
 };
 
 export default function SiteRoute() {
-  const { pathname, route } = useLoaderData<typeof loader>();
+  const { route } = useLoaderData<typeof loader>();
+  const routerNavigate = useNavigate();
+  const navigate = useCallback(
+    (href: string) => {
+      void routerNavigate(href);
+    },
+    [routerNavigate],
+  );
   const jsonLd = getJsonLdForRoute(route);
 
   return (
     <>
-      <App initialPathname={pathname} />
+      <LandingPage navigate={navigate} />
       <script
         type="application/ld+json"
         data-gigatable-seo=""

@@ -32,6 +32,36 @@ function attribute(html, pattern) {
   return pattern.exec(html)?.[1]?.trim() ?? "";
 }
 
+function verifyFirstPaintGuard(label, html) {
+  if (/<meta http-equiv="refresh"/i.test(html)) {
+    return;
+  }
+
+  const markers = [
+    ['data-site-boot-style=""', "critical boot styles"],
+    ['data-site-boot=""', "theme bootstrap"],
+    ['rel="stylesheet"', "stylesheet"],
+    ['class="site-boot-screen"', "boot screen"],
+    ['data-site-styles-ready=""', "styles-ready script"],
+  ];
+  const positions = markers.map(([marker, description]) => {
+    const position = html.indexOf(marker);
+    if (position === -1) {
+      errors.push(`${label}: ${description} is missing`);
+    }
+    return position;
+  });
+
+  if (
+    positions.every((position) => position !== -1) &&
+    positions.some(
+      (position, index) => index > 0 && position <= positions[index - 1],
+    )
+  ) {
+    errors.push(`${label}: first-paint guard is in the wrong order`);
+  }
+}
+
 for (const { route, url } of canonicalUrls) {
   const file = routeFile(route);
   if (!existsSync(file)) {
@@ -107,6 +137,9 @@ for (const { route, url } of canonicalUrls) {
   if (!/<body>[\s\S]{500,}<\/body>/.test(html)) {
     errors.push(`${route}: rendered body is unexpectedly small`);
   }
+  if (route === "/" && /class="site-loading"/.test(html)) {
+    errors.push("/: landing page rendered a lazy-loading fallback");
+  }
 
   titles.add(title);
   descriptions.add(description);
@@ -178,6 +211,7 @@ collectHtml(outputDirectory);
 
 for (const file of htmlFiles) {
   const html = readFileSync(file, "utf8");
+  verifyFirstPaintGuard(path.relative(outputDirectory, file), html);
   for (const match of html.matchAll(/href="([^"]+)"/g)) {
     const href = match[1];
     if (!href.startsWith("/") && !href.startsWith("#")) {
