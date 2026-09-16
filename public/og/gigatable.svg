@@ -1,23 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Gigatable — Spreadsheet feel. Your source.</title>
+  <desc id="desc">Warm editorial Open Graph artwork for the Gigatable React data grid.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#050812"/>
-      <stop offset="0.55" stop-color="#0b1422"/>
-      <stop offset="1" stop-color="#03050a"/>
-    </linearGradient>
-    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
-      <path d="M44 0H0V44" fill="none" stroke="#7dd3fc" stroke-opacity=".08"/>
-    </pattern>
+    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse"><path d="M64 0H0V64" fill="none" stroke="#9aab90" stroke-opacity=".18"/></pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#263321" flood-opacity=".14"/></filter>
   </defs>
-  <rect width="1200" height="630" fill="url(#bg)"/>
-  <rect width="1200" height="630" fill="url(#grid)"/>
-  <rect x="70" y="64" width="56" height="56" rx="12" fill="#111827" stroke="#7dd3fc" stroke-width="3"/>
-  <path d="M82 80h32v25H82zM82 89h32M93 80v25M104 80v25" fill="none" stroke="#74f0b4" stroke-width="2.5"/>
-  <text x="148" y="105" fill="#f8fafc" font-family="Inter,Arial,sans-serif" font-size="34" font-weight="700">Gigatable</text>
-  <text x="70" y="238" fill="#f8fafc" font-family="Inter,Arial,sans-serif" font-size="64" font-weight="750">Excel-like React data grids.</text>
-  <text x="70" y="312" fill="#74f0b4" font-family="Inter,Arial,sans-serif" font-size="58" font-weight="700">Your source. Your rules.</text>
-  <text x="70" y="390" fill="#b9c8dc" font-family="Inter,Arial,sans-serif" font-size="28">Editing · Selection · Copy/Paste · Fill · Virtualization · History</text>
-  <rect x="70" y="458" width="430" height="76" rx="12" fill="#0f172a" stroke="#334155"/>
-  <text x="102" y="506" fill="#7dd3fc" font-family="ui-monospace,Menlo,monospace" font-size="27">npx gigatable init</text>
-  <text x="930" y="552" fill="#8ca0ba" font-family="Inter,Arial,sans-serif" font-size="23">gigatable.dev</text>
+  <rect width="1200" height="630" fill="#f2f1e9"/><rect x="690" width="510" height="630" fill="#dfe3d7"/><rect x="690" width="510" height="630" fill="url(#grid)"/>
+  <path d="M42 88H1158M690 0V630" stroke="#cecec3"/>
+  <g font-family="Arial,Helvetica,sans-serif" fill="#20221f">
+    <text x="43" y="57" font-size="25" font-weight="700" letter-spacing="-1.2"><tspan fill="#DF3B3B" font-size="31">▦</tspan><tspan dx="9">gigatable</tspan></text>
+    <text x="884" y="56" font-family="ui-monospace,Menlo,monospace" font-size="10" letter-spacing="1.4">OPEN SOURCE · REACT 19+</text><circle cx="864" cy="52" r="4" fill="#DF3B3B"/>
+    <text x="43" y="137" font-family="ui-monospace,Menlo,monospace" font-size="11" letter-spacing="1.5">THE REACT DATA GRID, REIMAGINED.</text>
+    <text x="40" y="252" font-size="80" font-weight="600" letter-spacing="-5.5">Spreadsheet feel.</text><text x="40" y="335" font-size="80" font-weight="600" letter-spacing="-5.5" fill="#7c8175">Your source.</text>
+    <text x="43" y="398" font-size="19" letter-spacing="-.3">Editing, selection, paste, fill and history.</text><text x="43" y="426" font-size="19" letter-spacing="-.3">Built on TanStack. Installed as TypeScript.</text>
+    <rect x="43" y="482" width="275" height="64" fill="#DF3B3B"/><text x="66" y="522" font-family="ui-monospace,Menlo,monospace" font-size="17">npx gigatable init</text><text x="288" y="522" font-size="24">↗</text>
+    <text x="43" y="594" font-family="ui-monospace,Menlo,monospace" font-size="9" letter-spacing="1.2" fill="#777d70">TYPESCRIPT / TANSTACK / MIT LICENSED</text>
+  </g>
+  <g transform="translate(734 142) rotate(-3 211 162)" filter="url(#shadow)" font-family="Arial,Helvetica,sans-serif">
+    <rect width="424" height="326" fill="#f7f7f0" stroke="#aeb7a6"/><rect width="424" height="48" fill="#f7f7f0"/><path d="M0 48H424" stroke="#d8dacf"/>
+    <rect x="18" y="18" width="10" height="10" fill="#DF3B3B"/><text x="39" y="28" fill="#282c26" font-size="11">strain-library</text><text x="348" y="28" fill="#68715f" font-size="10">5 records ↗</text>
+    <rect y="48" width="424" height="42" fill="#eceee4"/><path d="M0 90H424M0 134H424M0 178H424M0 222H424M0 266H424M0 310H424M44 48V310M178 48V310M300 48V310M370 48V310" stroke="#d9ded0"/>
+    <g fill="#68715f" font-size="9"><text x="15" y="74">#</text><text x="58" y="74">NAME</text><text x="191" y="74">PROJECT</text><text x="312" y="74">%</text><text x="380" y="74">STATE</text></g>
+    <g fill="#282c26" font-size="10"><text x="15" y="117" fill="#8e9883">01</text><text x="58" y="117">Astra Lager</text><text x="191" y="117">Future Brew</text><text x="312" y="117">98.4</text><text x="15" y="161" fill="#8e9883">02</text><text x="58" y="161">Kilo Flora</text><text x="191" y="161">BioPioneer</text><text x="312" y="161">97.2</text><text x="15" y="205" fill="#8e9883">03</text><text x="58" y="205">Nova Ale</text><text x="191" y="205">Gen Revolution</text><text x="312" y="205">94.6</text><text x="15" y="249" fill="#8e9883">04</text><text x="58" y="249">Helio Culture</text><text x="191" y="249">Quantum Flora</text><text x="312" y="249">96.8</text><text x="15" y="293" fill="#8e9883">05</text><text x="58" y="293">Vera Cell</text><text x="191" y="293">Project Zero</text><text x="312" y="293">99.1</text></g>
+    <rect x="44" y="90" width="134" height="88" fill="#f9e0d0" stroke="#DF3B3B" stroke-width="2"/><text x="58" y="117" fill="#783720" font-size="10">Astra Lager</text><text x="58" y="161" fill="#783720" font-size="10">Kilo Flora</text><rect x="174" y="174" width="7" height="7" fill="#DF3B3B"/>
+    <g fill="#e4ebd9"><rect x="378" y="103" width="35" height="17" rx="3"/><rect x="378" y="147" width="35" height="17" rx="3"/><rect x="378" y="191" width="35" height="17" rx="3"/><rect x="378" y="235" width="35" height="17" rx="3"/><rect x="378" y="279" width="35" height="17" rx="3"/></g><text x="18" y="321" fill="#77826b" font-family="ui-monospace,Menlo,monospace" font-size="7">2 CELLS SELECTED</text>
+  </g><text x="1114" y="584" fill="#76846c" font-family="Arial,Helvetica,sans-serif" font-size="30">✳</text>
 </svg>
