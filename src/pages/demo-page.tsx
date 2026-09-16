@@ -16,6 +16,7 @@ import {
   normalizeDemoPathname,
   type DemoScenarioId,
 } from "./demo-scenario-state";
+import "@fontsource-variable/space-grotesk";
 
 const DEMO_SCENARIO_CHANGE_EVENT = "gigatable:demo-scenario-change";
 

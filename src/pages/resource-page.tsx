@@ -7,8 +7,8 @@ import { GitHubLink } from "../site/github-link";
 import { trackEvent } from "../site/analytics";
 import { SiteLink } from "../site/site-link";
 import { SupportLink } from "../site/support-link";
-import { ThemeSelector } from "../site/theme";
 import type { ResourceSlug } from "../site/routes";
+import "@fontsource-variable/space-grotesk";
 
 interface ResourcePageProps {
   navigate: (href: string) => void;
@@ -67,7 +67,6 @@ function ResourceLayout({
             Demo
           </SiteLink>
           <SupportLink className="site-support-link" />
-          <ThemeSelector compact />
           <GitHubLink className="site-icon-button" />
         </nav>
       </header>
@@ -306,7 +305,7 @@ function ClipboardDemo() {
     <div className="resource-grid-demo">
       <Gigatable
         table={grid.table}
-        theme={themes.giga}
+        theme={themes.light}
         allowCellSelection
         allowRangeSelection
         allowPaste

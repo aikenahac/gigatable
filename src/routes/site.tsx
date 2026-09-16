@@ -12,7 +12,9 @@ export function loader({ request }: LoaderFunctionArgs) {
 }
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
-  if (!data) return [];
+  if (!data) {
+    return [];
+  }
   return buildSiteMeta(data.seo);
 };
 

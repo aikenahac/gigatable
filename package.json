@@ -30,6 +30,8 @@
   "main": "src/index.tsx",
   "dependencies": {
     "@faker-js/faker": "^9.3.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@gsap/react": "^2.1.2",
     "@react-router/node": "7.18.2",
     "@tanstack/react-table": "^8.20.5",
     "@tanstack/react-virtual": "^3.13.13",
@@ -37,6 +39,7 @@
     "fumadocs-core": "^16.14.2",
     "fumadocs-mdx": "^15.2.2",
     "fumadocs-ui": "^16.14.2",
+    "gsap": "^3.15.0",
     "isbot": "^5.2.1",
     "loader-utils": "^3.3.1",
     "mermaid": "^11.15.0",

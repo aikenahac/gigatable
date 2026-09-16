@@ -17,4 +17,7 @@ export default defineConfig({
       "@root": path.resolve(__dirname, "./src"),
     },
   },
+  server: {
+    allowedHosts: ["fa4bad915e16.ngrok.app"]
+  }
 });

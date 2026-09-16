@@ -10,7 +10,6 @@ import {
 } from "react";
 import { columns } from "../columns";
 import { Gigatable, themes, useGigatable } from "../gigatable";
-import { useSiteTheme } from "../site/theme";
 import { strains, type Strain } from "../strains";
 
 export const REGISTRY_SIZE_OPTIONS = [
@@ -98,7 +97,6 @@ export const REGISTRY_COLUMN_COUNT = registryColumns.length;
 const initialRows = buildRegistryRows(1_000);
 
 export function BiobankRegistryDemo() {
-  const { resolvedTheme } = useSiteTheme();
   const [data, setData] = useState<Array<Strain>>(initialRows);
   const [selectedSize, setSelectedSize] = useState<RegistrySize>(1_000);
   const [metrics, setMetrics] = useState<RegistryMetrics>({
@@ -255,7 +253,7 @@ export function BiobankRegistryDemo() {
       >
         <Gigatable
           containerRef={containerRef}
-          theme={resolvedTheme === "dark" ? themes.giga : themes.light}
+          theme={themes.light}
           table={table}
           allowCellSelection
           allowRangeSelection

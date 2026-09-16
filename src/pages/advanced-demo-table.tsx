@@ -36,7 +36,6 @@ import {
   type CellTone,
 } from "../gigatable/cells";
 import { Table } from "../gigatable/table";
-import { useSiteTheme } from "../site/theme";
 import {
   parseDemoDate,
   parseDemoNumber,
@@ -82,7 +81,7 @@ const OWNERS = [
   "Amara Okafor",
   "Sofia Kim",
 ];
-const STAGES: ProductionStage[] = [
+const STAGES: Array<ProductionStage> = [
   "Queued",
   "Setup",
   "Running",
@@ -93,7 +92,7 @@ const LINES = Array.from(
   { length: 6 },
   (_, index) => `Line ${String.fromCharCode(65 + index)}`,
 );
-const PRIORITIES: WorkOrder["priority"][] = ["Routine", "Expedite", "Critical"];
+const PRIORITIES: Array<WorkOrder["priority"]> = ["Routine", "Expedite", "Critical"];
 const productOptions: ReadonlyArray<CellOption<string>> = PRODUCTS.map(
   (value) => ({ value, label: value }),
 );
@@ -128,7 +127,7 @@ const priorityTone: Record<WorkOrder["priority"], CellTone> = {
 export const PRODUCTION_REORDER_COLUMN_ID = "rowOrder";
 const PRODUCTION_REORDER_COLUMN_WIDTH = 34;
 
-export function buildProductionWorkOrders(count = 300): WorkOrder[] {
+export function buildProductionWorkOrders(count = 300): Array<WorkOrder> {
   return Array.from({ length: count }, (_, index) => {
     const stage = STAGES[index % STAGES.length];
     const startDay = 1 + (index % 24);
@@ -161,7 +160,7 @@ export function buildProductionWorkOrders(count = 300): WorkOrder[] {
   });
 }
 
-export const productionColumns: ColumnDef<WorkOrder>[] = [
+export const productionColumns: Array<ColumnDef<WorkOrder>> = [
   {
     id: PRODUCTION_REORDER_COLUMN_ID,
     header: "Reorder rows",
@@ -498,7 +497,9 @@ export function getProductionVirtualRange(
   viewportHeight: number,
   rowCount: number,
 ) {
-  if (rowCount <= 0) return { start: 0, end: 0 };
+  if (rowCount <= 0) {
+    return { start: 0, end: 0 };
+  }
 
   const visibleStart = Math.min(
     rowCount - 1,
@@ -526,7 +527,9 @@ function ProductionBody({ onMove }: ProductionBodyProps) {
 
   useEffect(() => {
     const scroller = scrollContainerRef.current;
-    if (!scroller) return undefined;
+    if (!scroller) {
+      return undefined;
+    }
     const updateRange = () => {
       setRange(
         getProductionVirtualRange(
@@ -569,7 +572,9 @@ function ProductionBody({ onMove }: ProductionBodyProps) {
           <Table.Row
             key={row.id}
             onDragOver={(event: DragEvent<HTMLTableRowElement>) => {
-              if (!draggedId.current) return;
+              if (!draggedId.current) {
+                return;
+              }
               event.preventDefault();
               event.dataTransfer.dropEffect = "move";
             }}
@@ -669,7 +674,6 @@ function ProductionBody({ onMove }: ProductionBodyProps) {
 }
 
 export function ProductionScheduleDemo() {
-  const { resolvedTheme } = useSiteTheme();
   const [data, setData] = useState(() => buildProductionWorkOrders());
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false);
   const columnManagerRef = useRef<HTMLDetailsElement>(null);
@@ -679,7 +683,9 @@ export function ProductionScheduleDemo() {
     left: [PRODUCTION_REORDER_COLUMN_ID, "workOrderId", "product"],
   });
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() => {
-    if (typeof window === "undefined") return {};
+    if (typeof window === "undefined") {
+      return {};
+    }
     try {
       return JSON.parse(
         window.localStorage.getItem("gigatable-production-column-sizing") ??
@@ -736,7 +742,9 @@ export function ProductionScheduleDemo() {
       const current = table.options.data;
       const from = current.findIndex((item) => item.workOrderId === draggedId);
       const to = current.findIndex((item) => item.workOrderId === targetId);
-      if (from < 0 || to < 0) return;
+      if (from < 0 || to < 0) {
+        return;
+      }
       const next = [...current];
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
@@ -755,7 +763,9 @@ export function ProductionScheduleDemo() {
     .filter((column) => column.getCanHide());
 
   useEffect(() => {
-    if (!isColumnManagerOpen) return;
+    if (!isColumnManagerOpen) {
+      return;
+    }
 
     const closeColumnManager = () => setIsColumnManagerOpen(false);
     const handlePointerDown = (event: PointerEvent) => {
@@ -765,7 +775,9 @@ export function ProductionScheduleDemo() {
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape") {
+        return;
+      }
       event.preventDefault();
       closeColumnManager();
       columnManagerRef.current?.querySelector<HTMLElement>("summary")?.focus();
@@ -828,7 +840,7 @@ export function ProductionScheduleDemo() {
       >
         <Gigatable
           table={table}
-          theme={resolvedTheme === "dark" ? themes.giga : themes.light}
+          theme={themes.light}
           allowCellSelection
           allowRangeSelection
           allowQuickEdit

@@ -6,7 +6,7 @@ import type {
 import { GitHubLink } from "../site/github-link";
 import { SiteLink } from "../site/site-link";
 import { SupportLink } from "../site/support-link";
-import { ThemeSelector } from "../site/theme";
+import "@fontsource-variable/space-grotesk";
 
 interface ComparisonPageProps {
   navigate: (href: string) => void;
@@ -39,7 +39,6 @@ function ComparisonHeader({ navigate }: Pick<ComparisonPageProps, "navigate">) {
           Demo
         </SiteLink>
         <SupportLink className="site-support-link" />
-        <ThemeSelector compact />
         <GitHubLink className="site-icon-button" />
       </nav>
     </header>

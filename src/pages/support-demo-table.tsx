@@ -18,7 +18,6 @@ import {
   type CellOption,
   type CellTone,
 } from "../gigatable/cells";
-import { useSiteTheme } from "../site/theme";
 import {
   parseDemoDate,
   parseDemoNumber,
@@ -428,7 +427,6 @@ export const supportColumns: Array<ColumnDef<SupportTicket>> = [
 ];
 
 export function SupportOperationsDemo() {
-  const { resolvedTheme } = useSiteTheme();
   const [data] = useState(() => buildSupportTickets());
   const {
     table,
@@ -470,7 +468,7 @@ export function SupportOperationsDemo() {
         style={{ "--gt-table-height": "58vh" } as CSSProperties}
       >
         <Gigatable
-          theme={resolvedTheme === "dark" ? themes.giga : themes.light}
+          theme={themes.light}
           table={table}
           allowCellSelection
           allowRangeSelection

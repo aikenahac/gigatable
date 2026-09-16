@@ -1,11 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  Links,
-  Meta,
-  Outlet,
-  Scripts,
-  ScrollRestoration,
-} from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 import { RootProvider } from "fumadocs-ui/provider/react-router";
 import { ThemeProvider } from "./site/theme";
 import "./styles.css";
@@ -20,7 +14,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <link
           rel="icon"
           type="image/svg+xml"
-          href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2305070d'/%3E%3Cpath d='M14 18h36v28H14z' fill='%23111827' stroke='%237dd3fc' stroke-width='3'/%3E%3Cpath d='M14 28h36M26 18v28M38 18v28' stroke='%2374f0b4' stroke-width='3'/%3E%3C/svg%3E"
+          href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23f2f1e9'/%3E%3Cpath d='M12 12h40v40H12zM12 25.33h40M12 38.67h40M25.33 12v40M38.67 12v40' fill='none' stroke='%23df3b3b' stroke-width='4'/%3E%3C/svg%3E"
         />
         <Meta />
         <Links />

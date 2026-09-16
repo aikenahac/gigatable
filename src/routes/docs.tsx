@@ -66,7 +66,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 }
 
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
-  if (!data) return [{ title: "Page Not Found | Gigatable" }];
+  if (!data) {
+    return [{ title: "Page Not Found | Gigatable" }];
+  }
 
   const canonicalUrl = `${siteOrigin}${data.canonicalPath}`;
   const imageUrl = `${siteOrigin}${data.image}`;
