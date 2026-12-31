@@ -9,7 +9,13 @@ import { detectTypeScript } from "../utils/detect-ts";
 import { detectTailwindV4 } from "../utils/detect-tw";
 
 const TEMPLATES_DIR = path.join(__dirname, "../../templates/gigatable");
-const PEER_DEPS = ["@tanstack/react-table", "@tanstack/react-virtual", "clsx"];
+// Gigatable 2 is built on TanStack Table v9, whose state lives in TanStack Store.
+const PEER_DEPS = [
+  "@tanstack/react-table@^9",
+  "@tanstack/react-store",
+  "@tanstack/react-virtual@^3",
+  "clsx",
+];
 
 function findProjectRoot(startDir: string): string {
   let dir = startDir;
@@ -27,7 +33,9 @@ export async function init(): Promise<void> {
 
   if (!detectTypeScript(projectRoot)) {
     console.error(
-      pc.red("✗ TypeScript is required. Add a tsconfig.json to your project root."),
+      pc.red(
+        "✗ TypeScript is required. Add a tsconfig.json to your project root.",
+      ),
     );
     process.exit(1);
   }
@@ -55,7 +63,10 @@ export async function init(): Promise<void> {
   });
 
   if (!targetPathRaw) process.exit(0);
-  const targetPath = path.resolve(projectRoot, (targetPathRaw as string).trim());
+  const targetPath = path.resolve(
+    projectRoot,
+    (targetPathRaw as string).trim(),
+  );
 
   if (fs.existsSync(targetPath)) {
     const { overwrite } = await prompts({
@@ -70,7 +81,9 @@ export async function init(): Promise<void> {
 
   process.stdout.write(pc.dim("  Copying files..."));
   fse.copySync(TEMPLATES_DIR, targetPath);
-  process.stdout.write(`\r${pc.green("✔")} Files copied to ${targetPathRaw}\n`);
+  process.stdout.write(
+    `\r${pc.green("✔")} Files copied to ${targetPathRaw}\n`,
+  );
 
   process.stdout.write(pc.dim(`  Installing dependencies with ${pm}...`));
   const installArg = pm === "npm" ? "install" : "add";
@@ -86,11 +99,10 @@ export async function init(): Promise<void> {
       "",
       pc.bold(" Done! Get started:"),
       "",
-      `    import { DataTable, useDataTable } from "./${importPath}"`,
+      `    import { useGigatable, applyCellChanges, textEditor } from "./${importPath}"`,
       "",
-      pc.dim(
-        `  Add ${targetPathRaw}/types/react-table.ts to your tsconfig.json "include" array.`,
-      ),
+      pc.dim("  Requires React 19.2 or newer."),
+      pc.dim("  Docs: https://gigatable.dev/docs/quickstart/"),
       "",
     ].join("\n"),
   );
