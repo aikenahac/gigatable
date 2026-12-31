@@ -1,21 +1,20 @@
-import type { CellContext } from "@tanstack/react-table";
+import type { RowData } from "@tanstack/react-table";
 import clsx from "clsx";
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { EditableCell, type EditableCellInputProps } from "../index";
-import { readCellPortalStyle, type CellPortalStyle } from "./portal-theme";
+import { overlayEditor, type GridEditor, type GridEditorProps } from "../index";
+import { overlayEventGuards, useCellOverlay } from "./overlay";
+import { resolveCellLabel, type CellLabel } from "./types";
 
-/** Props for {@link DateCell}. */
-export type DateCellProps<TData> = CellContext<TData, string> & {
+/** Options for {@link dateEditor}. */
+export interface DateEditorOptions<TData extends RowData = RowData> {
   /** Accessible name for the calendar editor. */
-  ariaLabel: string;
+  ariaLabel: CellLabel<TData>;
   /** Earliest allowed ISO `YYYY-MM-DD` value. */
   min?: string;
   /** Latest allowed ISO `YYYY-MM-DD` value. */
   max?: string;
-  /** Formats the stored ISO value in view mode. */
-  formatValue?: (value: string) => React.ReactNode;
-};
+}
 
 const dayLabelFormatter = new Intl.DateTimeFormat(undefined, {
   weekday: "long",
@@ -28,7 +27,7 @@ const monthLabelFormatter = new Intl.DateTimeFormat(undefined, {
   month: "long",
 });
 
-function parseIsoDate(value: string): Date | null {
+export function parseIsoDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(year, month - 1, day, 12);
@@ -88,23 +87,21 @@ function shiftMonth(value: string, months: number) {
   return toIsoDate(date);
 }
 
-interface DateEditorProps extends EditableCellInputProps<string> {
-  ariaLabel: string;
-  min?: string;
-  max?: string;
-  displayValue: React.ReactNode;
+interface DateCalendarProps<TData extends RowData>
+  extends DateEditorOptions<TData> {
+  editor: GridEditorProps<TData>;
 }
 
-function DateEditor({
-  value,
-  commitValue,
-  cancelEditing,
-  ariaLabel,
+function DateCalendar<TData extends RowData>({
+  editor,
+  ariaLabel: ariaLabelOption,
   min,
   max,
-  displayValue,
-}: DateEditorProps) {
-  const anchorRef = React.useRef<HTMLSpanElement>(null);
+}: DateCalendarProps<TData>) {
+  const ariaLabel = resolveCellLabel(ariaLabelOption, editor.row);
+  const value = typeof editor.value === "string" ? editor.value : "";
+  const commitValue = (date: string) => editor.commit(date);
+  const cancelEditing = editor.cancel;
   const panelRef = React.useRef<HTMLDivElement>(null);
   const today = toIsoDate(new Date());
   const initialDate = clampIsoDate(
@@ -116,56 +113,20 @@ function DateEditor({
   const [visibleMonth, setVisibleMonth] = React.useState(
     `${initialDate.slice(0, 7)}-01`,
   );
-  const [position, setPosition] = React.useState({ left: 12, top: 12 });
-  const [portalTheme, setPortalTheme] = React.useState<CellPortalStyle | null>(
-    null,
-  );
+  useCellOverlay(editor.cellRef, panelRef, {
+    onDismiss: cancelEditing,
+  });
   const days = React.useMemo(
     () => buildCalendarDays(visibleMonth),
     [visibleMonth],
   );
   const visibleMonthNumber = Number(visibleMonth.slice(5, 7)) - 1;
 
-  React.useLayoutEffect(() => {
-    const anchor = anchorRef.current?.closest("td") ?? anchorRef.current;
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    setPortalTheme(readCellPortalStyle(anchor));
-    const width = Math.min(312, window.innerWidth - 24);
-    const estimatedHeight = 350;
-    const left = Math.min(
-      Math.max(12, rect.left),
-      Math.max(12, window.innerWidth - width - 12),
-    );
-    const top =
-      rect.bottom + estimatedHeight + 12 <= window.innerHeight
-        ? rect.bottom + 6
-        : Math.max(12, rect.top - estimatedHeight - 6);
-    setPosition({ left, top });
-  }, []);
-
   React.useEffect(() => {
-    requestAnimationFrame(() => {
-      panelRef.current
-        ?.querySelector<HTMLButtonElement>(`button[data-date="${activeDate}"]`)
-        ?.focus();
-    });
+    panelRef.current
+      ?.querySelector<HTMLButtonElement>(`button[data-date="${activeDate}"]`)
+      ?.focus({ preventScroll: true });
   }, [activeDate, visibleMonth]);
-
-  React.useEffect(() => {
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!panelRef.current?.contains(event.target as Node)) cancelEditing();
-    };
-    const handleScroll = () => cancelEditing();
-    document.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("scroll", handleScroll, true);
-    window.addEventListener("resize", handleScroll);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("scroll", handleScroll, true);
-      window.removeEventListener("resize", handleScroll);
-    };
-  }, [cancelEditing]);
 
   const isAllowed = (date: string) =>
     (!min || date >= min) && (!max || date <= max);
@@ -218,168 +179,143 @@ function DateEditor({
     max && nextMonthValue.slice(0, 7) > max.slice(0, 7),
   );
 
-  return (
-    <>
-      <span
-        ref={anchorRef}
-        className="inline-flex max-w-full items-center truncate"
+  return createPortal(
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={`${ariaLabel} calendar`}
+      className="fixed z-[110] w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] p-3 text-sm text-[var(--gt-cell-text-color)] shadow-2xl outline-none ring-1 ring-black/5"
+      {...overlayEventGuards}
+      onKeyDown={(event) => {
+        // Tab is left to the grid (`leavesOnTab`); every other key belongs to the calendar.
+        if (event.key === "Tab") return;
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          cancelEditing();
+        }
+      }}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-label="Previous month"
+          disabled={previousDisabled}
+          className="grid size-8 place-items-center rounded-lg border border-[var(--gt-cell-border-color)] bg-transparent text-base disabled:cursor-not-allowed disabled:opacity-30"
+          onClick={() => moveVisibleMonth(-1)}
+        >
+          ‹
+        </button>
+        <strong className="text-sm font-semibold" aria-live="polite">
+          {monthLabelFormatter.format(parseIsoDate(visibleMonth) ?? new Date())}
+        </strong>
+        <button
+          type="button"
+          aria-label="Next month"
+          disabled={nextDisabled}
+          className="grid size-8 place-items-center rounded-lg border border-[var(--gt-cell-border-color)] bg-transparent text-base disabled:cursor-not-allowed disabled:opacity-30"
+          onClick={() => moveVisibleMonth(1)}
+        >
+          ›
+        </button>
+      </div>
+      <div className="grid grid-cols-7 text-center text-[0.66rem] font-semibold uppercase tracking-[0.08em] opacity-55">
+        {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
+          <span key={day} className="py-1.5" aria-hidden="true">
+            {day}
+          </span>
+        ))}
+      </div>
+      <div
+        role="grid"
+        aria-label={ariaLabel}
+        className="grid grid-cols-7 gap-0.5"
       >
-        {displayValue}
-      </span>
-      {typeof document !== "undefined"
-        ? createPortal(
-            <div
-              ref={panelRef}
-              role="dialog"
-              aria-label={`${ariaLabel} calendar`}
-              className="fixed z-[110] w-[min(19.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] p-3 text-sm text-[var(--gt-cell-text-color)] shadow-2xl outline-none ring-1 ring-black/5"
-              style={{ ...position, ...portalTheme }}
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  cancelEditing();
-                }
-              }}
+        {days.map((date) => {
+          const parsed = parseIsoDate(date)!;
+          const isOutsideMonth = parsed.getMonth() !== visibleMonthNumber;
+          const isSelected = date === value;
+          const isActive = date === activeDate;
+          const isToday = date === today;
+          const disabled = !isAllowed(date);
+          return (
+            <button
+              key={date}
+              type="button"
+              role="gridcell"
+              data-date={date}
+              aria-label={dayLabelFormatter.format(parsed)}
+              aria-selected={isSelected}
+              aria-current={isToday ? "date" : undefined}
+              disabled={disabled}
+              tabIndex={isActive ? 0 : -1}
+              className={clsx(
+                "grid aspect-square min-h-8 place-items-center rounded-lg text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--gt-selection-outline)]",
+                disabled && "cursor-not-allowed opacity-25",
+                isOutsideMonth && !disabled && "opacity-45",
+              )}
+              style={
+                isActive || isSelected
+                  ? {
+                      background: isSelected
+                        ? "var(--gt-selection-outline)"
+                        : "color-mix(in srgb, var(--gt-selection-outline) 15%, var(--gt-row-bg))",
+                      color: isSelected ? "white" : undefined,
+                    }
+                  : undefined
+              }
+              onFocus={() => setActiveDate(date)}
+              onKeyDown={handleDayKeyDown}
+              onClick={() => commitValue(date)}
             >
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-label="Previous month"
-                  disabled={previousDisabled}
-                  className="grid size-8 place-items-center rounded-lg border border-[var(--gt-cell-border-color)] bg-transparent text-base disabled:cursor-not-allowed disabled:opacity-30"
-                  onClick={() => moveVisibleMonth(-1)}
-                >
-                  ‹
-                </button>
-                <strong className="text-sm font-semibold" aria-live="polite">
-                  {monthLabelFormatter.format(
-                    parseIsoDate(visibleMonth) ?? new Date(),
-                  )}
-                </strong>
-                <button
-                  type="button"
-                  aria-label="Next month"
-                  disabled={nextDisabled}
-                  className="grid size-8 place-items-center rounded-lg border border-[var(--gt-cell-border-color)] bg-transparent text-base disabled:cursor-not-allowed disabled:opacity-30"
-                  onClick={() => moveVisibleMonth(1)}
-                >
-                  ›
-                </button>
-              </div>
-              <div className="grid grid-cols-7 text-center text-[0.66rem] font-semibold uppercase tracking-[0.08em] opacity-55">
-                {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
-                  <span key={day} className="py-1.5" aria-hidden="true">
-                    {day}
-                  </span>
-                ))}
-              </div>
-              <div
-                role="grid"
-                aria-label={ariaLabel}
-                className="grid grid-cols-7 gap-0.5"
-              >
-                {days.map((date) => {
-                  const parsed = parseIsoDate(date)!;
-                  const isOutsideMonth =
-                    parsed.getMonth() !== visibleMonthNumber;
-                  const isSelected = date === value;
-                  const isActive = date === activeDate;
-                  const isToday = date === today;
-                  const disabled = !isAllowed(date);
-                  return (
-                    <button
-                      key={date}
-                      type="button"
-                      role="gridcell"
-                      data-date={date}
-                      aria-label={dayLabelFormatter.format(parsed)}
-                      aria-selected={isSelected}
-                      aria-current={isToday ? "date" : undefined}
-                      disabled={disabled}
-                      tabIndex={isActive ? 0 : -1}
-                      className={clsx(
-                        "grid aspect-square min-h-8 place-items-center rounded-lg text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--gt-selection-outline)]",
-                        disabled && "cursor-not-allowed opacity-25",
-                        isOutsideMonth && !disabled && "opacity-45",
-                      )}
-                      style={
-                        isActive || isSelected
-                          ? {
-                              background: isSelected
-                                ? "var(--gt-selection-outline)"
-                                : "color-mix(in srgb, var(--gt-selection-outline) 15%, var(--gt-row-bg))",
-                              color: isSelected ? "white" : undefined,
-                            }
-                          : undefined
-                      }
-                      onFocus={() => setActiveDate(date)}
-                      onKeyDown={handleDayKeyDown}
-                      onClick={() => commitValue(date)}
-                    >
-                      {parsed.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex items-center justify-between border-t border-[var(--gt-cell-border-color)] pt-2">
-                <button
-                  type="button"
-                  className="rounded-lg px-2 py-1 text-xs font-semibold text-[var(--gt-selection-outline)] disabled:opacity-30"
-                  disabled={!isAllowed(today)}
-                  onClick={() => commitValue(today)}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  className="rounded-lg px-2 py-1 text-xs font-semibold opacity-70"
-                  onClick={cancelEditing}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
+              {parsed.getDate()}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex items-center justify-between border-t border-[var(--gt-cell-border-color)] pt-2">
+        <button
+          type="button"
+          className="rounded-lg px-2 py-1 text-xs font-semibold text-[var(--gt-selection-outline)] disabled:opacity-30"
+          disabled={!isAllowed(today)}
+          onClick={() => commitValue(today)}
+        >
+          Today
+        </button>
+        <button
+          type="button"
+          className="rounded-lg px-2 py-1 text-xs font-semibold opacity-70"
+          onClick={cancelEditing}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
-/** Dependency-free calendar editor for ISO date values. */
-export function DateCell<TData>({
-  ariaLabel,
-  min,
-  max,
-  formatValue,
-  ...cell
-}: DateCellProps<TData>) {
-  const DateInput = React.useMemo(
-    () =>
-      function DateInput(props: EditableCellInputProps<string>) {
-        return (
-          <DateEditor
-            {...props}
-            ariaLabel={ariaLabel}
-            min={min}
-            max={max}
-            displayValue={
-              props.value ? (formatValue?.(props.value) ?? props.value) : "—"
-            }
-          />
-        );
-      },
-    [ariaLabel, formatValue, max, min],
+/**
+ * Dependency-free calendar editor for ISO `YYYY-MM-DD` values. Arrow keys move by day and week, PageUp/PageDown by
+ * month; Enter picks, Tab moves on to the next cell, and a paste while it is open goes into the grid.
+ *
+ * @example
+ * ```tsx
+ * { accessorKey: "dueDate", editor: dateEditor({ ariaLabel: "Due date" }), parseValue: parseIsoDateValue }
+ * ```
+ */
+export function dateEditor<TData extends RowData = RowData>(
+  options: DateEditorOptions<TData>,
+): GridEditor<TData> {
+  return overlayEditor<TData>(
+    (editor) => <DateCalendar editor={editor} {...options} />,
+    { leavesOnTab: true, pastesIntoGrid: true },
   );
-  const renderValue = React.useCallback(
-    (value: string) => (value ? (formatValue?.(value) ?? value) : "—"),
-    [formatValue],
-  );
+}
 
-  return (
-    <EditableCell {...cell} renderInput={DateInput} renderValue={renderValue} />
-  );
+/** A column `parseValue` that accepts ISO `YYYY-MM-DD` text, clears on blank and rejects anything else. */
+export function parseIsoDateValue(text: string): string | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  return parseIsoDate(trimmed) ? trimmed : undefined;
 }
