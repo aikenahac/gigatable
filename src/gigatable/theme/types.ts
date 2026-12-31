@@ -1,5 +1,5 @@
 /**
- * Visual customisation tokens for `<Gigatable>`. Pass a partial object — only provided
+ * Visual customisation tokens for `<table.Grid>`. Pass a partial object — only provided
  * tokens are overridden; the rest fall back to `themes.light` values.
  */
 export interface GigatableTheme {
