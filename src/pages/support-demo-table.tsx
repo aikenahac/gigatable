@@ -1,28 +1,27 @@
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
 import {
-  EditableCell,
-  Gigatable,
+  applyCellChanges,
+  textEditor,
   themes,
-  type EditableCellInputProps,
   useGigatable,
+  type CellChange,
+  type GigatableColumnDef,
 } from "../gigatable";
 import {
   BadgeCell,
-  DateCell,
-  DialogCell,
-  NumberCell,
-  PopoverCell,
+  CellTrigger,
+  dateEditor,
+  dialogEditor,
+  numberCellEditor,
+  parseNumberCellValue,
+  parseSelectValue,
+  popoverEditor,
   ProgressCell,
-  SelectCell,
+  selectEditor,
   type CellOption,
   type CellTone,
 } from "../gigatable/cells";
-import {
-  parseDemoDate,
-  parseDemoNumber,
-  parseDemoOption,
-} from "./demo-editor-utils";
+import { parseDemoDate } from "./demo-editor-utils";
 
 type TicketPriority = "low" | "normal" | "high" | "urgent";
 type TicketStatus = "new" | "investigating" | "waiting" | "resolved";
@@ -102,6 +101,32 @@ const statusTone: Record<TicketStatus, CellTone> = {
   resolved: "success",
 };
 
+const SLA_MIN = "2026-07-31";
+const SLA_MAX = "2027-12-31";
+
+const renderChannel = (value: TicketChannel) => (
+  <BadgeCell
+    label={value.toUpperCase()}
+    tone={value === "api" ? "info" : "neutral"}
+  />
+);
+const renderPriority = (value: TicketPriority) => (
+  <BadgeCell
+    label={
+      priorityOptions.find((option) => option.value === value)?.label ?? value
+    }
+    tone={priorityTone[value]}
+  />
+);
+const renderStatus = (value: TicketStatus) => (
+  <BadgeCell
+    label={
+      statusOptions.find((option) => option.value === value)?.label ?? value
+    }
+    tone={statusTone[value]}
+  />
+);
+
 const dateFormatter = new Intl.DateTimeFormat("en", {
   month: "short",
   day: "numeric",
@@ -109,23 +134,37 @@ const dateFormatter = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-function TextInput({
-  value,
-  onChange,
-  onBlur,
-  onKeyDown,
-}: EditableCellInputProps<string>) {
-  return (
-    <input
-      autoFocus
-      type="text"
-      value={value ?? ""}
-      onChange={onChange}
-      onBlur={onBlur}
-      onKeyDown={onKeyDown}
-      aria-label="Ticket subject"
-    />
-  );
+const ticketLabel = (field: string) => (row: SupportTicket) =>
+  `${field} for ${row.id}`;
+
+function renderAccountPicker(
+  label: string,
+  options: ReadonlyArray<CellOption<string>>,
+) {
+  return function AccountPicker({
+    value,
+    onChange,
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+  }) {
+    return (
+      <label className="grid gap-2 text-xs font-semibold">
+        {label}
+        <select
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          className="rounded border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] px-2 py-2"
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  };
 }
 
 export function buildSupportTickets(count = 250): Array<SupportTicket> {
@@ -157,295 +196,192 @@ export function buildSupportTickets(count = 250): Array<SupportTicket> {
   });
 }
 
-export const supportColumns: Array<ColumnDef<SupportTicket>> = [
+export const supportColumns: Array<GigatableColumnDef<SupportTicket>> = [
   { accessorKey: "id", header: "Ticket", size: 105 },
   {
     accessorKey: "subject",
     header: "Subject",
     size: 250,
-    cell: (cell) => (
-      <EditableCell
-        {...(cell as CellContext<SupportTicket, string>)}
-        renderInput={TextInput}
-      />
-    ),
-    meta: { editable: true, getClearedValue: () => "" },
+    editor: textEditor<SupportTicket>(),
+    getClearedValue: () => "",
   },
   {
     accessorKey: "customer",
     header: "Customer",
     size: 165,
-    cell: (cell) => (
-      <PopoverCell
-        {...(cell as CellContext<SupportTicket, string>)}
-        trigger={(value) => value}
-        ariaLabel={`Customer for ${cell.row.original.id}`}
-        renderEditor={({ value, onChange }) => (
-          <label className="grid gap-2 text-xs font-semibold">
-            Customer account
-            <select
-              value={value}
-              onChange={(event) => onChange(event.currentTarget.value)}
-              className="rounded border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] px-2 py-2"
-            >
-              {customerOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        details={(value) => {
-          const account = customerAccounts.find(
-            (candidate) => candidate.value === value,
-          );
-          return (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
-              <dt className="opacity-60">Plan</dt>
-              <dd>{account?.plan ?? "Unknown"}</dd>
-              <dt className="opacity-60">Region</dt>
-              <dd>{account?.region ?? "Unknown"}</dd>
-            </dl>
-          );
-        }}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => customerOptions[0].value,
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, customerOptions, cell.getValue<string>()),
-    },
+    cell: ({ row }) => <CellTrigger>{row.original.customer}</CellTrigger>,
+    editor: popoverEditor<SupportTicket, string>({
+      ariaLabel: ticketLabel("Customer"),
+      renderEditor: renderAccountPicker("Customer account", customerOptions),
+      details: (value) => {
+        const account = customerAccounts.find(
+          (candidate) => candidate.value === value,
+        );
+        return (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+            <dt className="opacity-60">Plan</dt>
+            <dd>{account?.plan ?? "Unknown"}</dd>
+            <dt className="opacity-60">Region</dt>
+            <dd>{account?.region ?? "Unknown"}</dd>
+          </dl>
+        );
+      },
+    }),
+    parseValue: parseSelectValue(customerOptions),
+    getClearedValue: () => customerOptions[0].value,
   },
   {
     accessorKey: "channel",
     header: "Channel",
     size: 95,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<SupportTicket, TicketChannel>)}
-        options={channelOptions}
-        ariaLabel={`Channel for ${cell.row.original.id}`}
-        renderOption={(_option, value) => (
-          <BadgeCell
-            label={value.toUpperCase()}
-            tone={value === "api" ? "info" : "neutral"}
-          />
-        )}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "email",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, channelOptions, cell.getValue<TicketChannel>()),
-    },
+    cell: ({ row }) => renderChannel(row.original.channel),
+    editor: selectEditor<SupportTicket, TicketChannel>({
+      options: channelOptions,
+      ariaLabel: ticketLabel("Channel"),
+      renderOption: (_option, value) => renderChannel(value),
+    }),
+    parseValue: parseSelectValue(channelOptions),
+    getClearedValue: () => "email",
   },
   {
     accessorKey: "priority",
     header: "Priority",
     size: 110,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<SupportTicket, TicketPriority>)}
-        options={priorityOptions}
-        ariaLabel={`Priority for ${cell.row.original.id}`}
-        renderOption={(option, value) => (
-          <BadgeCell
-            label={option?.label ?? value}
-            tone={priorityTone[value]}
-          />
-        )}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "normal",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(
-          value,
-          priorityOptions,
-          cell.getValue<TicketPriority>(),
-        ),
-    },
+    cell: ({ row }) => renderPriority(row.original.priority),
+    editor: selectEditor<SupportTicket, TicketPriority>({
+      options: priorityOptions,
+      ariaLabel: ticketLabel("Priority"),
+      renderOption: (_option, value) => renderPriority(value),
+    }),
+    parseValue: parseSelectValue(priorityOptions),
+    getClearedValue: () => "normal",
   },
   {
     accessorKey: "status",
     header: "Status",
     size: 125,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<SupportTicket, TicketStatus>)}
-        options={statusOptions}
-        ariaLabel={`Status for ${cell.row.original.id}`}
-        renderOption={(option, value) => (
-          <BadgeCell label={option?.label ?? value} tone={statusTone[value]} />
-        )}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "new",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, statusOptions, cell.getValue<TicketStatus>()),
-    },
+    cell: ({ row }) => renderStatus(row.original.status),
+    editor: selectEditor<SupportTicket, TicketStatus>({
+      options: statusOptions,
+      ariaLabel: ticketLabel("Status"),
+      renderOption: (_option, value) => renderStatus(value),
+    }),
+    parseValue: parseSelectValue(statusOptions),
+    getClearedValue: () => "new",
   },
   {
     accessorKey: "agent",
     header: "Assigned agent",
     size: 160,
-    cell: (cell) => (
-      <PopoverCell
-        {...(cell as CellContext<SupportTicket, string>)}
-        trigger={(value) => value}
-        ariaLabel={`Assigned agent for ${cell.row.original.id}`}
-        renderEditor={({ value, onChange }) => (
-          <label className="grid gap-2 text-xs font-semibold">
-            Assigned agent
-            <select
-              value={value}
-              onChange={(event) => onChange(event.currentTarget.value)}
-              className="rounded border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] px-2 py-2"
-            >
-              {agentOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        details={(value) => {
-          const profile = agentProfiles.find(
-            (candidate) => candidate.value === value,
-          );
-          return (
-            <p className="m-0 text-xs opacity-70">
-              {profile?.team ?? "General"} support · Online now
-            </p>
-          );
-        }}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => agentOptions[0].value,
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, agentOptions, cell.getValue<string>()),
-    },
+    cell: ({ row }) => <CellTrigger>{row.original.agent}</CellTrigger>,
+    editor: popoverEditor<SupportTicket, string>({
+      ariaLabel: ticketLabel("Assigned agent"),
+      renderEditor: renderAccountPicker("Assigned agent", agentOptions),
+      details: (value) => {
+        const profile = agentProfiles.find(
+          (candidate) => candidate.value === value,
+        );
+        return (
+          <p className="m-0 text-xs opacity-70">
+            {profile?.team ?? "General"} support · Online now
+          </p>
+        );
+      },
+    }),
+    parseValue: parseSelectValue(agentOptions),
+    getClearedValue: () => agentOptions[0].value,
   },
   {
     accessorKey: "slaDate",
     header: "SLA due",
     size: 135,
-    cell: (cell) => (
-      <DateCell
-        {...(cell as CellContext<SupportTicket, string>)}
-        ariaLabel={`SLA date for ${cell.row.original.id}`}
-        min="2026-07-31"
-        max="2027-12-31"
-        formatValue={(value) =>
-          dateFormatter.format(new Date(`${value}T00:00:00Z`))
-        }
-      />
-    ),
-    meta: {
-      editable: true,
-      allowFill: true,
-      getClearedValue: () => "",
-      parsePastedValue: (value, cell) =>
-        parseDemoDate(
-          value,
-          cell.getValue<string>(),
-          "2026-07-31",
-          "2027-12-31",
-        ),
-    },
+    cell: ({ row }) =>
+      row.original.slaDate
+        ? dateFormatter.format(new Date(`${row.original.slaDate}T00:00:00Z`))
+        : "",
+    editor: dateEditor<SupportTicket>({
+      ariaLabel: ticketLabel("SLA date"),
+      min: SLA_MIN,
+      max: SLA_MAX,
+    }),
+    parseValue: (text) => parseDemoDate(text, SLA_MIN, SLA_MAX),
+    getClearedValue: () => "",
   },
   {
     accessorKey: "progress",
     header: "Resolution",
     size: 175,
-    cell: (cell) => (
-      <NumberCell
-        {...(cell as CellContext<SupportTicket, number>)}
-        ariaLabel={`Resolution progress for ${cell.row.original.id}`}
-        min={0}
-        max={100}
-        step={1}
-        variant="range"
-        suffix="%"
-        tone={(value) => (value === 100 ? "success" : "info")}
-        renderValue={(value) => (
-          <ProgressCell
-            value={value}
-            label={`Resolution progress for ${cell.row.original.id}`}
-            tone={value === 100 ? "success" : "info"}
-          />
-        )}
+    cell: ({ row }) => (
+      <ProgressCell
+        value={row.original.progress}
+        label={`Resolution progress for ${row.original.id}`}
+        tone={row.original.progress === 100 ? "success" : "info"}
       />
     ),
-    meta: {
-      editable: true,
-      getClearedValue: () => 0,
-      parsePastedValue: (value, cell) =>
-        parseDemoNumber(value, cell.getValue<number>(), 0, 100),
-    },
+    editor: numberCellEditor<SupportTicket>({
+      ariaLabel: ticketLabel("Resolution progress"),
+      min: 0,
+      max: 100,
+      step: 1,
+      variant: "range",
+      suffix: "%",
+      tone: (value) => (value === 100 ? "success" : "info"),
+    }),
+    parseValue: parseNumberCellValue(0, 100),
+    getClearedValue: () => 0,
   },
   {
     accessorKey: "summary",
     header: "Conversation",
     size: 130,
-    cell: (cell) => (
-      <DialogCell
-        {...(cell as CellContext<SupportTicket, string>)}
-        trigger="Edit ticket"
-        title={`${cell.row.original.id} · ${cell.row.original.subject}`}
-        description={`${cell.row.original.customer} via ${cell.row.original.channel}`}
-        ariaLabel={`Conversation for ${cell.row.original.id}`}
-        renderEditor={({ value, onChange }) => (
-          <label className="grid gap-2 text-sm font-semibold">
-            Conversation summary
-            <textarea
-              autoFocus
-              rows={8}
-              value={value}
-              onChange={(event) => onChange(event.currentTarget.value)}
-              className="w-full resize-y rounded border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] p-3 font-normal leading-6"
-            />
-          </label>
-        )}
-      />
-    ),
-    meta: {
-      editable: true,
-      allowFill: false,
-      getClearedValue: () => "",
-    },
+    cell: () => <CellTrigger variant="button">Edit ticket</CellTrigger>,
+    editor: dialogEditor<SupportTicket, string>({
+      title: (_value, row) => `${row.id} · ${row.subject}`,
+      description: (_value, row) => `${row.customer} via ${row.channel}`,
+      renderEditor: ({ value, onChange }) => (
+        <label className="grid gap-2 text-sm font-semibold">
+          Conversation summary
+          <textarea
+            autoFocus
+            rows={8}
+            value={value}
+            onChange={(event) => onChange(event.currentTarget.value)}
+            className="w-full resize-y rounded border border-[var(--gt-cell-border-color)] bg-[var(--gt-row-bg)] p-3 font-normal leading-6"
+          />
+        </label>
+      ),
+    }),
+    enableCellFill: false,
+    getClearedValue: () => "",
   },
 ];
 
+const getTicketId = (row: SupportTicket) => row.id;
 export function SupportOperationsDemo() {
-  const [data] = useState(() => buildSupportTickets());
-  const {
-    table,
-    paste,
-    applyFill,
-    applyHorizontalFill,
-    undo,
-    redo,
-    canUndo,
-    canRedo,
-  } = useGigatable({
-    columns: supportColumns,
-    data,
-    getRowId: (row) => row.id,
-    history: true,
-    enableColumnResizing: true,
-    columnResizeMode: "onChange",
-  });
-  const totalSize = useMemo(() => table.getTotalSize(), [table]);
+  const [data, setData] = useState(() => buildSupportTickets());
+  const handleCellsChange = useCallback(
+    (changes: Array<CellChange<SupportTicket>>) => {
+      setData((rows) => applyCellChanges(rows, changes));
+    },
+    [],
+  );
+  const table = useGigatable(
+    {
+      columns: supportColumns,
+      data,
+      getRowId: getTicketId,
+      onCellsChange: handleCellsChange,
+      enableColumnResizing: true,
+      columnResizeMode: "onChange",
+      enableCellPaste: true,
+      enableCellClear: true,
+      cellFillMode: "both",
+    },
+    (state) => ({
+      canUndo: state.gridHistory.past.length > 0,
+      canRedo: state.gridHistory.future.length > 0,
+    }),
+  );
 
   return (
     <div className="demo-scenario-stack">
@@ -455,10 +391,18 @@ export function SupportOperationsDemo() {
           <span>Double-click, press Enter, or Alt/Option-click to edit</span>
         </p>
         <div className="demo-history-actions">
-          <button type="button" onClick={undo} disabled={!canUndo}>
+          <button
+            type="button"
+            onClick={() => table.undoCellChanges()}
+            disabled={!table.state.canUndo}
+          >
             Undo
           </button>
-          <button type="button" onClick={redo} disabled={!canRedo}>
+          <button
+            type="button"
+            onClick={() => table.redoCellChanges()}
+            disabled={!table.state.canRedo}
+          >
             Redo
           </button>
         </div>
@@ -467,24 +411,9 @@ export function SupportOperationsDemo() {
         className="demo-table-shell"
         style={{ "--gt-table-height": "58vh" } as CSSProperties}
       >
-        <Gigatable
-          theme={themes.light}
-          table={table}
-          allowCellSelection
-          allowRangeSelection
-          allowQuickEdit
-          allowHistory
-          allowPaste
-          allowFillHandle
-          fillDirection="both"
-          allowColumnResizing
-          paste={paste}
-          applyFill={applyFill}
-          applyHorizontalFill={applyHorizontalFill}
-          undo={undo}
-          redo={redo}
-          tableStyle={{ width: `${totalSize}px` }}
-        />
+        <table.AppTable>
+          <table.Grid aria-label="Support tickets" theme={themes.light} />
+        </table.AppTable>
       </div>
     </div>
   );

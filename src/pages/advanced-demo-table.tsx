@@ -1,46 +1,37 @@
+import { useSelector } from "@tanstack/react-store";
+import type { ColumnSizingState } from "@tanstack/react-table";
 import {
-  flexRender,
-  getSortedRowModel,
-  type CellContext,
-  type Column,
-  type ColumnDef,
-  type ColumnPinningState,
-  type ColumnSizingState,
-  type SortingState,
-  type VisibilityState,
-} from "@tanstack/react-table";
-import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type DragEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 import {
-  Gigatable,
+  applyCellChanges,
   themes,
   useGigatable,
-  useGigatableContext,
+  type CellChange,
+  type GigatableColumnDef,
+  type GigatableRowComponentProps,
+  type GigatableTable,
 } from "../gigatable";
 import {
   BadgeCell,
-  DateCell,
-  NumberCell,
+  dateEditor,
+  numberCellEditor,
+  parseNumberCellValue,
+  parseSelectValue,
   ProgressCell,
-  SelectCell,
+  selectEditor,
   type CellOption,
   type CellTone,
 } from "../gigatable/cells";
-import { Table } from "../gigatable/table";
-import {
-  parseDemoDate,
-  parseDemoNumber,
-  parseDemoOption,
-} from "./demo-editor-utils";
+import { parseDemoDate } from "./demo-editor-utils";
 
 type ProductionStage =
   | "Queued"
@@ -92,7 +83,11 @@ const LINES = Array.from(
   { length: 6 },
   (_, index) => `Line ${String.fromCharCode(65 + index)}`,
 );
-const PRIORITIES: Array<WorkOrder["priority"]> = ["Routine", "Expedite", "Critical"];
+const PRIORITIES: Array<WorkOrder["priority"]> = [
+  "Routine",
+  "Expedite",
+  "Critical",
+];
 const productOptions: ReadonlyArray<CellOption<string>> = PRODUCTS.map(
   (value) => ({ value, label: value }),
 );
@@ -160,617 +155,434 @@ export function buildProductionWorkOrders(count = 300): Array<WorkOrder> {
   });
 }
 
-export const productionColumns: Array<ColumnDef<WorkOrder>> = [
+const SCHEDULE_MIN = "2026-07-01";
+const SCHEDULE_MAX = "2026-12-31";
+const COLUMN_SIZING_STORAGE_KEY = "gigatable-production-column-sizing";
+
+const orderLabel = (field: string) => (row: WorkOrder) =>
+  `${field} for ${row.workOrderId}`;
+const yieldTone = (value: number): CellTone =>
+  value >= 96 ? "success" : value >= 93 ? "warning" : "danger";
+const progressTone = (value: number): CellTone =>
+  value === 100 ? "success" : value > 0 ? "info" : "neutral";
+const parseScheduleDate = (text: string) =>
+  parseDemoDate(text, SCHEDULE_MIN, SCHEDULE_MAX);
+
+interface SortHeaderProps {
+  label: string;
+  sorted: false | "asc" | "desc";
+  onToggle: ((event: unknown) => void) | undefined;
+}
+
+function SortHeader({ label, sorted, onToggle }: SortHeaderProps) {
+  return (
+    <button
+      type="button"
+      className="demo-sort-button"
+      disabled={!onToggle}
+      onClick={onToggle}
+    >
+      {label}
+      {sorted === "asc" ? " ↑" : sorted === "desc" ? " ↓" : ""}
+    </button>
+  );
+}
+
+/** A header that sorts its column on click; the grid re-renders headers when the sorting state changes. */
+const sortHeader =
+  (label: string): GigatableColumnDef<WorkOrder>["header"] =>
+  ({ column }) => (
+    <SortHeader
+      label={label}
+      sorted={column.getIsSorted()}
+      onToggle={
+        column.getCanSort() ? column.getToggleSortingHandler() : undefined
+      }
+    />
+  );
+
+interface RowReorder {
+  draggedId: RefObject<string | null>;
+  onMove: (draggedId: string, targetId: string) => void;
+}
+
+const RowReorderContext = createContext<RowReorder | null>(null);
+
+function ReorderHandle({ rowId }: { rowId: string }) {
+  const reorder = useContext(RowReorderContext);
+  return (
+    <button
+      type="button"
+      draggable
+      className="demo-row-reorder-handle"
+      aria-label={`Drag to reorder ${rowId}`}
+      title="Drag to reorder"
+      onDragStart={(event) => {
+        if (reorder) reorder.draggedId.current = rowId;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", rowId);
+      }}
+    >
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+        <circle cx="5" cy="3" r="1.25" />
+        <circle cx="11" cy="3" r="1.25" />
+        <circle cx="5" cy="8" r="1.25" />
+        <circle cx="11" cy="8" r="1.25" />
+        <circle cx="5" cy="13" r="1.25" />
+        <circle cx="11" cy="13" r="1.25" />
+      </svg>
+    </button>
+  );
+}
+
+/** The grid's `rowComponent`: every body row is a drop target for the row being dragged by its handle. */
+function ReorderableRow({
+  row,
+  rowProps,
+  children,
+}: GigatableRowComponentProps<WorkOrder>) {
+  const reorder = useContext(RowReorderContext);
+  return (
+    <tr
+      {...rowProps}
+      onDragOver={(event) => {
+        if (!reorder?.draggedId.current) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        const draggedId = reorder?.draggedId.current;
+        if (reorder && draggedId && draggedId !== row.id) {
+          reorder.onMove(draggedId, row.id);
+        }
+        if (reorder) reorder.draggedId.current = null;
+      }}
+      onDragEnd={() => {
+        if (reorder) reorder.draggedId.current = null;
+      }}
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** Labels for the column manager; headers themselves are sort buttons. */
+export const PRODUCTION_COLUMN_LABELS: Record<string, string> = {
+  workOrderId: "Work order",
+  product: "Product",
+  line: "Line",
+  stage: "Stage",
+  quantity: "Quantity",
+  startDate: "Start",
+  dueDate: "Due",
+  owner: "Owner",
+  expectedYield: "Expected yield",
+  priority: "Priority",
+  progress: "Progress",
+};
+
+export const productionColumns: Array<GigatableColumnDef<WorkOrder>> = [
   {
     id: PRODUCTION_REORDER_COLUMN_ID,
-    header: "Reorder rows",
+    header: () => <span className="sr-only">Reorder rows</span>,
     size: PRODUCTION_REORDER_COLUMN_WIDTH,
     minSize: PRODUCTION_REORDER_COLUMN_WIDTH,
     maxSize: PRODUCTION_REORDER_COLUMN_WIDTH,
     enableHiding: false,
     enableResizing: false,
     enableSorting: false,
-    cell: () => null,
+    getCellClassName: () => "demo-row-reorder-cell",
+    cell: ({ row }) => <ReorderHandle rowId={row.id} />,
   },
   {
     accessorKey: "workOrderId",
-    header: "Work order",
+    header: sortHeader("Work order"),
     size: 150,
+    footer: ({ table }) => `${table.getRowModel().rows.length} orders`,
   },
   {
     accessorKey: "product",
-    header: "Product",
+    header: sortHeader("Product"),
     size: 210,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<WorkOrder, string>)}
-        options={productOptions}
-        ariaLabel={`Product for ${cell.row.original.workOrderId}`}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => productOptions[0].value,
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, productOptions, cell.getValue<string>()),
-    },
+    editor: selectEditor<WorkOrder>({
+      options: productOptions,
+      ariaLabel: orderLabel("Product"),
+    }),
+    parseValue: parseSelectValue(productOptions),
+    getClearedValue: () => productOptions[0].value,
   },
   {
     accessorKey: "line",
-    header: "Line",
+    header: sortHeader("Line"),
     size: 100,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<WorkOrder, string>)}
-        options={lineOptions}
-        ariaLabel={`Production line for ${cell.row.original.workOrderId}`}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "Line A",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, lineOptions, cell.getValue<string>()),
-    },
+    editor: selectEditor<WorkOrder>({
+      options: lineOptions,
+      ariaLabel: orderLabel("Production line"),
+    }),
+    parseValue: parseSelectValue(lineOptions),
+    getClearedValue: () => "Line A",
   },
   {
     accessorKey: "stage",
-    header: "Stage",
+    header: sortHeader("Stage"),
     size: 150,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<WorkOrder, ProductionStage>)}
-        options={stageOptions}
-        ariaLabel={`Stage for ${cell.row.original.workOrderId}`}
-        renderOption={(_option, value) => (
-          <BadgeCell label={value} tone={stageTone[value]} />
-        )}
+    cell: ({ row }) => (
+      <BadgeCell
+        label={row.original.stage}
+        tone={stageTone[row.original.stage]}
       />
     ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "Queued",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, stageOptions, cell.getValue<ProductionStage>()),
-    },
+    editor: selectEditor<WorkOrder, ProductionStage>({
+      options: stageOptions,
+      ariaLabel: orderLabel("Stage"),
+      renderOption: (_option, value) => (
+        <BadgeCell label={value} tone={stageTone[value]} />
+      ),
+    }),
+    parseValue: parseSelectValue(stageOptions),
+    getClearedValue: () => "Queued",
   },
   {
     accessorKey: "quantity",
-    header: "Quantity",
+    header: sortHeader("Quantity"),
     size: 120,
-    cell: (cell) => (
-      <NumberCell
-        {...(cell as CellContext<WorkOrder, number>)}
-        ariaLabel={`Quantity for ${cell.row.original.workOrderId}`}
-        min={1}
-        max={50_000}
-        step={1}
-        renderValue={(value) => value.toLocaleString()}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => 1,
-      parsePastedValue: (value, cell) =>
-        parseDemoNumber(value, cell.getValue<number>(), 1, 50_000),
+    cell: ({ row }) => row.original.quantity.toLocaleString(),
+    editor: numberCellEditor<WorkOrder>({
+      ariaLabel: orderLabel("Quantity"),
+      min: 1,
+      max: 50_000,
+      step: 1,
+    }),
+    parseValue: parseNumberCellValue(1, 50_000),
+    getClearedValue: () => 1,
+    footer: ({ table }) => {
+      let total = 0;
+      for (const row of table.getRowModel().rows) {
+        total += row.original.quantity;
+      }
+      return `${total.toLocaleString()} units`;
     },
   },
   {
     accessorKey: "startDate",
-    header: "Start",
+    header: sortHeader("Start"),
     size: 120,
-    cell: (cell) => (
-      <DateCell
-        {...(cell as CellContext<WorkOrder, string>)}
-        ariaLabel={`Start date for ${cell.row.original.workOrderId}`}
-        min="2026-07-01"
-        max="2026-12-31"
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "",
-      parsePastedValue: (value, cell) =>
-        parseDemoDate(
-          value,
-          cell.getValue<string>(),
-          "2026-07-01",
-          "2026-12-31",
-        ),
-    },
+    editor: dateEditor<WorkOrder>({
+      ariaLabel: orderLabel("Start date"),
+      min: SCHEDULE_MIN,
+      max: SCHEDULE_MAX,
+    }),
+    parseValue: parseScheduleDate,
+    getClearedValue: () => "",
   },
   {
     accessorKey: "dueDate",
-    header: "Due",
+    header: sortHeader("Due"),
     size: 120,
-    cell: (cell) => (
-      <DateCell
-        {...(cell as CellContext<WorkOrder, string>)}
-        ariaLabel={`Due date for ${cell.row.original.workOrderId}`}
-        min="2026-07-01"
-        max="2026-12-31"
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "",
-      parsePastedValue: (value, cell) =>
-        parseDemoDate(
-          value,
-          cell.getValue<string>(),
-          "2026-07-01",
-          "2026-12-31",
-        ),
-    },
+    editor: dateEditor<WorkOrder>({
+      ariaLabel: orderLabel("Due date"),
+      min: SCHEDULE_MIN,
+      max: SCHEDULE_MAX,
+    }),
+    parseValue: parseScheduleDate,
+    getClearedValue: () => "",
   },
   {
     accessorKey: "owner",
-    header: "Owner",
+    header: sortHeader("Owner"),
     size: 150,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<WorkOrder, string>)}
-        options={ownerOptions}
-        ariaLabel={`Owner for ${cell.row.original.workOrderId}`}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => OWNERS[0],
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(value, ownerOptions, cell.getValue<string>()),
-    },
+    editor: selectEditor<WorkOrder>({
+      options: ownerOptions,
+      ariaLabel: orderLabel("Owner"),
+    }),
+    parseValue: parseSelectValue(ownerOptions),
+    getClearedValue: () => OWNERS[0],
   },
   {
     accessorKey: "expectedYield",
-    header: "Expected yield",
+    header: sortHeader("Expected yield"),
     size: 180,
-    cell: (cell) => (
-      <NumberCell
-        {...(cell as CellContext<WorkOrder, number>)}
-        ariaLabel={`Expected yield for ${cell.row.original.workOrderId}`}
-        min={0}
+    cell: ({ row }) => (
+      <ProgressCell
+        value={row.original.expectedYield}
         max={100}
-        step={0.1}
-        variant="range"
-        suffix="%"
-        tone={(value) =>
-          value >= 96 ? "success" : value >= 93 ? "warning" : "danger"
-        }
-        renderValue={(value) => (
-          <ProgressCell
-            value={value}
-            max={100}
-            label={`${value.toFixed(1)}% expected yield`}
-            tone={value >= 96 ? "success" : value >= 93 ? "warning" : "danger"}
-            formatValue={(current) => `${current.toFixed(1)}%`}
-          />
-        )}
+        label={`${row.original.expectedYield.toFixed(1)}% expected yield`}
+        tone={yieldTone(row.original.expectedYield)}
+        formatValue={(current) => `${current.toFixed(1)}%`}
       />
     ),
-    meta: {
-      editable: true,
-      getClearedValue: () => 0,
-      parsePastedValue: (value, cell) =>
-        parseDemoNumber(value, cell.getValue<number>(), 0, 100),
-    },
+    editor: numberCellEditor<WorkOrder>({
+      ariaLabel: orderLabel("Expected yield"),
+      min: 0,
+      max: 100,
+      step: 0.1,
+      variant: "range",
+      suffix: "%",
+      tone: yieldTone,
+    }),
+    parseValue: parseNumberCellValue(0, 100),
+    getClearedValue: () => 0,
   },
   {
     accessorKey: "priority",
-    header: "Priority",
+    header: sortHeader("Priority"),
     size: 120,
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<WorkOrder, WorkOrder["priority"]>)}
-        options={priorityOptions}
-        ariaLabel={`Priority for ${cell.row.original.workOrderId}`}
-        renderOption={(_option, value) => (
-          <BadgeCell label={value} tone={priorityTone[value]} />
-        )}
+    cell: ({ row }) => (
+      <BadgeCell
+        label={row.original.priority}
+        tone={priorityTone[row.original.priority]}
       />
     ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "Routine",
-      parsePastedValue: (value, cell) =>
-        parseDemoOption(
-          value,
-          priorityOptions,
-          cell.getValue<WorkOrder["priority"]>(),
-        ),
-    },
+    editor: selectEditor<WorkOrder, WorkOrder["priority"]>({
+      options: priorityOptions,
+      ariaLabel: orderLabel("Priority"),
+      renderOption: (_option, value) => (
+        <BadgeCell label={value} tone={priorityTone[value]} />
+      ),
+    }),
+    parseValue: parseSelectValue(priorityOptions),
+    getClearedValue: () => "Routine",
   },
   {
     accessorKey: "progress",
-    header: "Progress",
+    header: sortHeader("Progress"),
     size: 180,
-    cell: (cell) => (
-      <NumberCell
-        {...(cell as CellContext<WorkOrder, number>)}
-        ariaLabel={`Progress for ${cell.row.original.workOrderId}`}
-        min={0}
-        max={100}
-        step={1}
-        variant="range"
-        suffix="%"
-        tone={(value) =>
-          value === 100 ? "success" : value > 0 ? "info" : "neutral"
-        }
-        renderValue={(value) => (
-          <ProgressCell
-            value={value}
-            label={`${value}% complete`}
-            tone={value === 100 ? "success" : value > 0 ? "info" : "neutral"}
-          />
-        )}
+    cell: ({ row }) => (
+      <ProgressCell
+        value={row.original.progress}
+        label={`${row.original.progress}% complete`}
+        tone={progressTone(row.original.progress)}
       />
     ),
-    meta: {
-      editable: true,
-      getClearedValue: () => 0,
-      parsePastedValue: (value, cell) =>
-        parseDemoNumber(value, cell.getValue<number>(), 0, 100),
-    },
+    editor: numberCellEditor<WorkOrder>({
+      ariaLabel: orderLabel("Progress"),
+      min: 0,
+      max: 100,
+      step: 1,
+      variant: "range",
+      suffix: "%",
+      tone: progressTone,
+    }),
+    parseValue: parseNumberCellValue(0, 100),
+    getClearedValue: () => 0,
   },
 ];
 
-function getPinnedStyles(column: Column<WorkOrder>): CSSProperties {
-  const pinned = column.getIsPinned();
-  return {
-    left: pinned === "left" ? `${column.getStart("left")}px` : undefined,
-    position: pinned ? "sticky" : "relative",
-    zIndex: pinned ? 2 : 0,
-  };
-}
-
-function ProductionHeader() {
-  const { table } = useGigatableContext<WorkOrder>();
-
-  return (
-    <Gigatable.Header className="sticky top-0 z-20">
-      {table.getHeaderGroups().map((headerGroup) => (
-        <Table.Row key={headerGroup.id}>
-          {headerGroup.headers.map((header) => {
-            const canSort = header.column.getCanSort();
-            const sorted = header.column.getIsSorted();
-            const isReorderColumn =
-              header.column.id === PRODUCTION_REORDER_COLUMN_ID;
-            return (
-              <Table.Head
-                key={header.id}
-                colSpan={header.colSpan}
-                style={{
-                  width: header.getSize(),
-                  ...getPinnedStyles(header.column),
-                  background: "var(--gt-header-bg)",
-                }}
-                className={header.column.getIsPinned() ? "gt-pinned-cell" : ""}
-              >
-                {isReorderColumn ? (
-                  <span className="sr-only">Reorder rows</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="demo-sort-button"
-                    disabled={!canSort}
-                    onClick={header.column.getToggleSortingHandler()}
-                  >
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                    {sorted === "asc" ? " ↑" : sorted === "desc" ? " ↓" : ""}
-                  </button>
-                )}
-                {!isReorderColumn && header.column.getCanResize() ? (
-                  <button
-                    type="button"
-                    aria-label={`Resize ${String(header.column.columnDef.header)} column`}
-                    className={`gt-column-resizer gt-column-resizer-${
-                      table.options.columnResizeDirection ?? "ltr"
-                    } ${header.column.getIsResizing() ? "is-resizing" : ""}`}
-                    onDoubleClick={() => header.column.resetSize()}
-                    onMouseDown={header.getResizeHandler()}
-                    onTouchStart={header.getResizeHandler()}
-                  />
-                ) : null}
-              </Table.Head>
-            );
-          })}
-        </Table.Row>
-      ))}
-    </Gigatable.Header>
-  );
-}
-
-interface ProductionBodyProps {
-  onMove: (draggedId: string, targetId: string) => void;
-}
-
-const PRODUCTION_ROW_HEIGHT = 34;
-const PRODUCTION_OVERSCAN = 6;
-
-export function getProductionVirtualRange(
-  scrollTop: number,
-  viewportHeight: number,
-  rowCount: number,
-) {
-  if (rowCount <= 0) {
-    return { start: 0, end: 0 };
+function readStoredColumnSizing(): ColumnSizingState {
+  if (typeof window === "undefined") {
+    return {};
   }
-
-  const visibleStart = Math.min(
-    rowCount - 1,
-    Math.floor(Math.max(0, scrollTop) / PRODUCTION_ROW_HEIGHT),
-  );
-  const visibleCount = Math.max(
-    1,
-    Math.ceil(Math.max(0, viewportHeight) / PRODUCTION_ROW_HEIGHT),
-  );
-
-  return {
-    start: Math.max(0, visibleStart - PRODUCTION_OVERSCAN),
-    end: Math.min(rowCount, visibleStart + visibleCount + PRODUCTION_OVERSCAN),
-  };
-}
-
-function ProductionBody({ onMove }: ProductionBodyProps) {
-  const { rows, scrollContainerRef, registerRowScroller } =
-    useGigatableContext<WorkOrder>();
-  const [range, setRange] = useState({
-    start: 0,
-    end: Math.min(rows.length, 24),
-  });
-  const draggedId = useRef<string | null>(null);
-
-  useEffect(() => {
-    const scroller = scrollContainerRef.current;
-    if (!scroller) {
-      return undefined;
-    }
-    const updateRange = () => {
-      setRange(
-        getProductionVirtualRange(
-          scroller.scrollTop,
-          scroller.clientHeight,
-          rows.length,
-        ),
-      );
-    };
-    const unregisterScroller = registerRowScroller(
-      (rowIndex, behavior, align) => {
-        const viewportRows = Math.floor(
-          scroller.clientHeight / PRODUCTION_ROW_HEIGHT,
-        );
-        const alignedIndex =
-          align === "end" ? Math.max(0, rowIndex - viewportRows + 1) : rowIndex;
-        scroller.scrollTo({
-          top: alignedIndex * PRODUCTION_ROW_HEIGHT,
-          behavior,
-        });
-      },
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(COLUMN_SIZING_STORAGE_KEY) ?? "{}",
     );
-    const resizeObserver = new ResizeObserver(updateRange);
-    updateRange();
-    resizeObserver.observe(scroller);
-    scroller.addEventListener("scroll", updateRange, { passive: true });
-    return () => {
-      unregisterScroller();
-      resizeObserver.disconnect();
-      scroller.removeEventListener("scroll", updateRange);
-    };
-  }, [registerRowScroller, rows.length, scrollContainerRef]);
-
-  const visibleRows = rows.slice(range.start, range.end);
-  return (
-    <Gigatable.Body>
-      <tr style={{ height: range.start * PRODUCTION_ROW_HEIGHT }} />
-      {visibleRows.map((row) => {
-        return (
-          <Table.Row
-            key={row.id}
-            onDragOver={(event: DragEvent<HTMLTableRowElement>) => {
-              if (!draggedId.current) {
-                return;
-              }
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
-            }}
-            onDrop={(event: DragEvent<HTMLTableRowElement>) => {
-              event.preventDefault();
-              if (draggedId.current && draggedId.current !== row.id) {
-                onMove(draggedId.current, row.id);
-              }
-              draggedId.current = null;
-            }}
-            onDragEnd={() => {
-              draggedId.current = null;
-            }}
-            style={{ height: PRODUCTION_ROW_HEIGHT }}
-          >
-            {row.getVisibleCells().map((cell) => {
-              const style = {
-                width: cell.column.getSize(),
-                ...getPinnedStyles(cell.column),
-              };
-              const className = cell.column.getIsPinned()
-                ? "gt-pinned-cell"
-                : undefined;
-
-              if (cell.column.id === PRODUCTION_REORDER_COLUMN_ID) {
-                const stopCellSelection = (
-                  event: ReactMouseEvent<HTMLButtonElement>,
-                ) => event.stopPropagation();
-                const stopPointerSelection = (
-                  event: ReactPointerEvent<HTMLButtonElement>,
-                ) => event.stopPropagation();
-
-                return (
-                  <Gigatable.Cell
-                    key={cell.id}
-                    cell={cell}
-                    style={style}
-                    className={`${className ?? ""} demo-row-reorder-cell`}
-                  >
-                    <button
-                      type="button"
-                      draggable
-                      className="demo-row-reorder-handle"
-                      aria-label={`Drag to reorder ${row.original.workOrderId}`}
-                      title="Drag to reorder"
-                      onPointerDown={stopPointerSelection}
-                      onMouseDown={stopCellSelection}
-                      onClick={stopCellSelection}
-                      onDoubleClick={stopCellSelection}
-                      onDragStart={(event) => {
-                        event.stopPropagation();
-                        draggedId.current = row.id;
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", row.id);
-                      }}
-                    >
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 16 16"
-                        width="16"
-                        height="16"
-                      >
-                        <circle cx="5" cy="3" r="1.25" />
-                        <circle cx="11" cy="3" r="1.25" />
-                        <circle cx="5" cy="8" r="1.25" />
-                        <circle cx="11" cy="8" r="1.25" />
-                        <circle cx="5" cy="13" r="1.25" />
-                        <circle cx="11" cy="13" r="1.25" />
-                      </svg>
-                    </button>
-                  </Gigatable.Cell>
-                );
-              }
-
-              return (
-                <Gigatable.Cell
-                  key={cell.id}
-                  cell={cell}
-                  style={style}
-                  className={className}
-                />
-              );
-            })}
-          </Table.Row>
-        );
-      })}
-      <tr
-        style={{
-          height: Math.max(
-            0,
-            (rows.length - range.end) * PRODUCTION_ROW_HEIGHT,
-          ),
-        }}
-      />
-    </Gigatable.Body>
-  );
+    const sizing: ColumnSizingState = {};
+    if (parsed && typeof parsed === "object") {
+      for (const [columnId, size] of Object.entries(parsed)) {
+        if (typeof size === "number") sizing[columnId] = size;
+      }
+    }
+    return sizing;
+  } catch {
+    return {};
+  }
 }
+
+/**
+ * Saves column widths as they change. It subscribes to the sizing atom on its own, so a resize drag re-renders this
+ * component (which renders nothing) instead of the demo.
+ */
+function PersistColumnSizing({ table }: { table: GigatableTable<WorkOrder> }) {
+  const columnSizing = useSelector(table.atoms.columnSizing);
+  useEffect(() => {
+    window.localStorage.setItem(
+      COLUMN_SIZING_STORAGE_KEY,
+      JSON.stringify(columnSizing),
+    );
+  }, [columnSizing]);
+  return null;
+}
+
+const getWorkOrderId = (row: WorkOrder) => row.workOrderId;
 
 export function ProductionScheduleDemo() {
   const [data, setData] = useState(() => buildProductionWorkOrders());
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false);
   const columnManagerRef = useRef<HTMLDetailsElement>(null);
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
-  const [columnPinning, setColumnPinning] = useState<ColumnPinningState>({
-    left: [PRODUCTION_REORDER_COLUMN_ID, "workOrderId", "product"],
-  });
-  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(() => {
-    if (typeof window === "undefined") {
-      return {};
-    }
-    try {
-      return JSON.parse(
-        window.localStorage.getItem("gigatable-production-column-sizing") ??
-          "{}",
-      ) as ColumnSizingState;
-    } catch {
-      return {};
-    }
-  });
+  const draggedId = useRef<string | null>(null);
 
-  const columns = useMemo(() => productionColumns, []);
-  const {
-    table,
-    paste,
-    applyFill,
-    applyHorizontalFill,
-    undo,
-    redo,
-    canUndo,
-    canRedo,
-  } = useGigatable({
-    data,
-    columns,
-    getRowId: (row) => row.workOrderId,
-    getSortedRowModel: getSortedRowModel(),
-    state: {
-      sorting,
-      columnVisibility,
-      columnPinning,
-      columnSizing,
+  const handleCellsChange = useCallback(
+    (changes: Array<CellChange<WorkOrder>>) => {
+      setData((rows) => applyCellChanges(rows, changes));
     },
-    onSortingChange: setSorting,
-    onColumnVisibilityChange: setColumnVisibility,
-    onColumnPinningChange: setColumnPinning,
-    onColumnSizingChange: (updater) => {
-      setColumnSizing((current) => {
-        const next = typeof updater === "function" ? updater(current) : updater;
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem(
-            "gigatable-production-column-sizing",
-            JSON.stringify(next),
-          );
-        }
-        return next;
-      });
+    [],
+  );
+  const table = useGigatable(
+    {
+      data,
+      columns: productionColumns,
+      getRowId: getWorkOrderId,
+      onCellsChange: handleCellsChange,
+      initialState: {
+        columnPinning: {
+          start: [PRODUCTION_REORDER_COLUMN_ID, "workOrderId", "product"],
+          end: [],
+        },
+        columnSizing: readStoredColumnSizing(),
+      },
+      columnResizeMode: "onChange",
+      enableColumnResizing: true,
+      enableCellPaste: true,
+      enableCellClear: true,
+      cellFillMode: "both",
+      autoEditOnNavigate: true,
     },
-    columnResizeMode: "onChange",
-    enableColumnResizing: true,
-    history: true,
-  });
+    // The toolbar reads history and column visibility; selection and resizing never re-render this component.
+    (state) => ({
+      canUndo: state.gridHistory.past.length > 0,
+      canRedo: state.gridHistory.future.length > 0,
+      columnVisibility: state.columnVisibility,
+    }),
+  );
 
-  const moveOrder = useCallback(
-    (draggedId: string, targetId: string) => {
-      const current = table.options.data;
-      const from = current.findIndex((item) => item.workOrderId === draggedId);
+  const moveOrder = useCallback((draggedRowId: string, targetId: string) => {
+    setData((current) => {
+      const from = current.findIndex(
+        (item) => item.workOrderId === draggedRowId,
+      );
       const to = current.findIndex((item) => item.workOrderId === targetId);
       if (from < 0 || to < 0) {
-        return;
+        return current;
       }
-      const next = [...current];
+      const next = current.slice();
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
-      setData(next);
-    },
-    [table],
+      return next;
+    });
+  }, []);
+  const rowReorder = useMemo(
+    () => ({ draggedId, onMove: moveOrder }),
+    [moveOrder],
   );
 
-  const visibleOrders = table.getRowModel().rows;
-  const visibleQuantity = visibleOrders.reduce(
-    (total, row) => total + row.original.quantity,
-    0,
-  );
   const hideableColumns = table
     .getAllLeafColumns()
     .filter((column) => column.getCanHide());
 
   useEffect(() => {
     if (!isColumnManagerOpen) {
-      return;
+      return undefined;
     }
 
     const closeColumnManager = () => setIsColumnManagerOpen(false);
     const handlePointerDown = (event: PointerEvent) => {
       const manager = columnManagerRef.current;
-      if (manager && !manager.contains(event.target as Node)) {
+      if (
+        manager &&
+        event.target instanceof Node &&
+        !manager.contains(event.target)
+      ) {
         closeColumnManager();
       }
     };
@@ -815,7 +627,7 @@ export function ProductionScheduleDemo() {
                   checked={column.getIsVisible()}
                   onChange={column.getToggleVisibilityHandler()}
                 />
-                {String(column.columnDef.header ?? column.id)}
+                {PRODUCTION_COLUMN_LABELS[column.id] ?? column.id}
               </label>
             ))}
           </div>
@@ -825,10 +637,18 @@ export function ProductionScheduleDemo() {
           edit; drag the leading row handle to reprioritize.
         </p>
         <div className="demo-history-actions">
-          <button type="button" onClick={undo} disabled={!canUndo}>
+          <button
+            type="button"
+            onClick={() => table.undoCellChanges()}
+            disabled={!table.state.canUndo}
+          >
             Undo
           </button>
-          <button type="button" onClick={redo} disabled={!canRedo}>
+          <button
+            type="button"
+            onClick={() => table.redoCellChanges()}
+            disabled={!table.state.canRedo}
+          >
             Redo
           </button>
         </div>
@@ -838,47 +658,17 @@ export function ProductionScheduleDemo() {
         className="demo-table-shell"
         style={{ "--gt-table-height": "58vh" } as CSSProperties}
       >
-        <Gigatable
-          table={table}
-          theme={themes.light}
-          allowCellSelection
-          allowRangeSelection
-          allowQuickEdit
-          allowHistory
-          allowPaste
-          allowFillHandle
-          fillDirection="both"
-          allowColumnResizing
-          paste={paste}
-          applyFill={applyFill}
-          applyHorizontalFill={applyHorizontalFill}
-          undo={undo}
-          redo={redo}
-          tableStyle={{ width: table.getTotalSize() }}
-        >
-          <Gigatable.Table>
-            <ProductionHeader />
-            <ProductionBody onMove={moveOrder} />
-            <Gigatable.Footer className="sticky bottom-0 z-20">
-              <Table.Row>
-                <Table.Data
-                  colSpan={table.getVisibleLeafColumns().length}
-                  className="demo-production-summary"
-                >
-                  <div className="demo-production-summary-content">
-                    <strong>
-                      {visibleOrders.length} scheduled work orders
-                    </strong>
-                    <span>
-                      {visibleQuantity.toLocaleString()} units in the current
-                      schedule view
-                    </span>
-                  </div>
-                </Table.Data>
-              </Table.Row>
-            </Gigatable.Footer>
-          </Gigatable.Table>
-        </Gigatable>
+        <PersistColumnSizing table={table} />
+        <RowReorderContext.Provider value={rowReorder}>
+          <table.AppTable>
+            <table.Grid
+              aria-label="Production schedule"
+              theme={themes.light}
+              rowComponent={ReorderableRow}
+              showFooter
+            />
+          </table.AppTable>
+        </RowReorderContext.Provider>
       </div>
     </div>
   );

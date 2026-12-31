@@ -1,8 +1,14 @@
-import type { ColumnDef } from "@tanstack/react-table";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { CodeBlock } from "../docs/code-block";
-import { EditableCell, Gigatable, themes, useGigatable } from "../gigatable";
-import type { EditableCellInputProps } from "../gigatable";
+import {
+  applyCellChanges,
+  numberEditor,
+  textEditor,
+  themes,
+  useGigatable,
+  type CellChange,
+  type GigatableColumnDef,
+} from "../gigatable";
 import { GitHubLink } from "../site/github-link";
 import { trackEvent } from "../site/analytics";
 import { SiteLink } from "../site/site-link";
@@ -22,24 +28,23 @@ interface ResourceLayoutProps extends ResourcePageProps {
   title: string;
 }
 
-const quickstartCode = `const grid = useGigatable({
+const quickstartCode = `const [data, setData] = useState(rows);
+
+const table = useGigatable({
   columns,
   data,
-  history: true,
+  getRowId: (row) => row.id,
+  onCellsChange: (changes) =>
+    setData((current) => applyCellChanges(current, changes)),
+  enableCellPaste: true,
+  enableCellClear: true,
+  cellFillMode: "both",
 });
 
 return (
-  <Gigatable
-    table={grid.table}
-    allowCellSelection
-    allowRangeSelection
-    allowPaste
-    allowFillHandle
-    paste={grid.paste}
-    applyFill={grid.applyFill}
-    undo={grid.undo}
-    redo={grid.redo}
-  />
+  <table.AppTable>
+    <table.Grid aria-label="People" />
+  </table.AppTable>
 );`;
 
 function ResourceLayout({
@@ -148,22 +153,16 @@ function EditableTanStackGuide(props: ResourcePageProps) {
         <h2>Start with typed columns and explicit editors</h2>
         <p>
           Read-only columns remain normal TanStack column definitions. Editable
-          columns render <code>EditableCell</code> and opt in through typed
-          column metadata. Your editor controls validation, formatting, and
-          domain-specific inputs.
+          columns declare an <code>editor</code>: a built-in text or number
+          editor, or your own inline or overlay editor. The editor exists only
+          while its cell is edited, so thousands of idle cells stay plain text.
         </p>
         <CodeBlock
           language="tsx"
-          code={`const columns: ColumnDef<Person>[] = [
+          code={`const columns: GigatableColumnDef<Person>[] = [
   { accessorKey: "id", header: "ID" },
-  {
-    accessorKey: "name",
-    header: "Name",
-    cell: (cell) => (
-      <EditableCell {...cell} renderInput={TextInput} />
-    ),
-    meta: { editable: true },
-  },
+  { accessorKey: "name", header: "Name", editor: textEditor() },
+  { accessorKey: "age", header: "Age", editor: numberEditor() },
 ];`}
         />
       </section>
@@ -171,10 +170,10 @@ function EditableTanStackGuide(props: ResourcePageProps) {
       <section>
         <h2>Add the interaction layer explicitly</h2>
         <p>
-          Feature flags make the intended behavior visible at the call site. The
-          hook owns data mutations and history; the renderer coordinates cells,
-          selection, keyboard navigation, paste, fill, and virtualized
-          scrolling.
+          Table options make the intended behavior visible at the call site.
+          Your component owns the rows; the grid reports every edit, paste,
+          fill, clear, undo, and redo through <code>onCellsChange</code> and
+          coordinates selection, keyboard navigation, and virtualized scrolling.
         </p>
         <CodeBlock language="tsx" code={quickstartCode} />
       </section>
@@ -186,13 +185,14 @@ function EditableTanStackGuide(props: ResourcePageProps) {
             An editor, paste, fill, or clear action produces typed values.
           </li>
           <li>
-            <code>useGigatable</code> updates the row array and records one
-            coherent history entry.
+            <code>onCellsChange</code> receives one batch of changes, and the
+            grid records it as one coherent history entry.
           </li>
           <li>
-            TanStack Table receives the new data and rebuilds its row model.
+            <code>applyCellChanges</code> writes the batch into your row array,
+            keeping the identity of every row that did not change.
           </li>
-          <li>Gigatable re-renders only the visible row and column windows.</li>
+          <li>Gigatable re-renders only the cells whose values changed.</li>
         </ol>
       </section>
 
@@ -242,24 +242,6 @@ interface ClipboardRow extends Record<string, unknown> {
   status: string;
 }
 
-function ResourceTextInput({
-  value,
-  onChange,
-  onBlur,
-  onKeyDown,
-}: EditableCellInputProps<unknown>) {
-  return (
-    <input
-      aria-label="Cell value"
-      autoFocus
-      value={String(value ?? "")}
-      onChange={onChange}
-      onBlur={onBlur}
-      onKeyDown={onKeyDown}
-    />
-  );
-}
-
 const clipboardRows: Array<ClipboardRow> = [
   { item: "North warehouse", quantity: 24, status: "Ready" },
   { item: "South warehouse", quantity: 18, status: "Review" },
@@ -267,55 +249,52 @@ const clipboardRows: Array<ClipboardRow> = [
   { item: "Returns", quantity: 7, status: "Hold" },
 ];
 
-const clipboardColumns: Array<ColumnDef<ClipboardRow>> = [
+const clipboardColumns: Array<GigatableColumnDef<ClipboardRow>> = [
   {
     accessorKey: "item",
     header: "Item",
     size: 338,
-    cell: (cell) => <EditableCell {...cell} renderInput={ResourceTextInput} />,
-    meta: { editable: true },
+    editor: textEditor<ClipboardRow>(),
   },
   {
     accessorKey: "quantity",
     header: "Quantity",
     size: 210,
-    cell: (cell) => <EditableCell {...cell} renderInput={ResourceTextInput} />,
-    meta: {
-      editable: true,
-      parsePastedValue: (value) => Number(value),
-    },
+    editor: numberEditor<ClipboardRow>(),
   },
   {
     accessorKey: "status",
     header: "Status",
     size: 281,
-    cell: (cell) => <EditableCell {...cell} renderInput={ResourceTextInput} />,
-    meta: { editable: true },
+    editor: textEditor<ClipboardRow>(),
   },
 ];
 
+const getClipboardRowId = (row: ClipboardRow) => row.item;
+
 function ClipboardDemo() {
-  const grid = useGigatable({
+  const [data, setData] = useState(clipboardRows);
+  const handleCellsChange = useCallback(
+    (changes: Array<CellChange<ClipboardRow>>) => {
+      setData((rows) => applyCellChanges(rows, changes));
+    },
+    [],
+  );
+  const table = useGigatable({
     columns: clipboardColumns,
-    data: clipboardRows,
-    history: true,
+    data,
+    getRowId: getClipboardRowId,
+    onCellsChange: handleCellsChange,
+    enableCellPaste: true,
+    enableCellClear: true,
+    cellFillMode: "vertical",
   });
 
   return (
     <div className="resource-grid-demo">
-      <Gigatable
-        table={grid.table}
-        theme={themes.light}
-        allowCellSelection
-        allowRangeSelection
-        allowPaste
-        allowFillHandle
-        allowHistory
-        paste={grid.paste}
-        applyFill={grid.applyFill}
-        undo={grid.undo}
-        redo={grid.redo}
-      />
+      <table.AppTable>
+        <table.Grid aria-label="Inventory" theme={themes.light} />
+      </table.AppTable>
     </div>
   );
 }
@@ -351,18 +330,19 @@ function ExcelCopyPasteFeature(props: ResourcePageProps) {
       <section>
         <h2>Parse clipboard strings into domain values</h2>
         <p>
-          Clipboard text starts as strings. Define <code>parsePastedValue</code>{" "}
-          in column metadata to convert numbers, dates, enums, or domain
-          identifiers before they reach application state.
+          Clipboard text starts as strings. Define <code>parseValue</code> on
+          the column to convert numbers, dates, enums, or domain identifiers
+          before they reach application state; return <code>undefined</code> to
+          reject a value and leave the cell as it was.
         </p>
         <CodeBlock
           language="tsx"
           code={`{
   accessorKey: "quantity",
-  cell: (cell) => <EditableCell {...cell} />,
-  meta: {
-    editable: true,
-    parsePastedValue: (value) => Number(value),
+  editor: numberEditor(),
+  parseValue: (text) => {
+    const quantity = Number(text);
+    return Number.isInteger(quantity) && quantity >= 0 ? quantity : undefined;
   },
 }`}
         />
