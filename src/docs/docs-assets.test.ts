@@ -14,11 +14,11 @@ describe("documentation assets", () => {
     expect(
       assets.find((asset) => asset.fileName === "docs/gigatable-api.md")
         ?.source,
-    ).toContain("containerRef");
+    ).toContain("maxHeight");
     expect(
       assets.find((asset) => asset.fileName === "docs/optional-cells.md")
         ?.source,
-    ).toContain("SelectCell");
+    ).toContain("selectEditor");
   });
 
   it("emits concise and full LLM documentation", () => {

@@ -4,10 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import parityHashes from "./content-parity.json";
 import { docsManifest } from "./docs-manifest";
-import {
-  remarkGithubAlerts,
-  remarkPackageManagerTabs,
-} from "./remark-plugins";
+import { remarkGithubAlerts, remarkPackageManagerTabs } from "./remark-plugins";
 import { stripDocumentationFrontmatter } from "../../scripts/docs-assets-plugin";
 
 const contentDirectory = path.resolve(process.cwd(), "src/docs/content");
@@ -16,7 +13,9 @@ describe("Fumadocs documentation source", () => {
   it("publishes exactly the approved 28 pages in the existing order", () => {
     expect(docsManifest).toHaveLength(28);
     expect(docsManifest[0].slug).toBe("overview");
-    expect(Array.from(new Set(docsManifest.map((page) => page.sectionTitle)))).toEqual([
+    expect(
+      Array.from(new Set(docsManifest.map((page) => page.sectionTitle))),
+    ).toEqual([
       "Start",
       "Guides",
       "Customization",
@@ -32,13 +31,12 @@ describe("Fumadocs documentation source", () => {
       .sort();
 
     expect(markdownFiles).toHaveLength(30);
-    expect(markdownFiles.filter((file) => !publishedFiles.includes(file))).toEqual([
-      "api.md",
-      "usage.md",
-    ]);
+    expect(
+      markdownFiles.filter((file) => !publishedFiles.includes(file)),
+    ).toEqual(["api.md", "usage.md"]);
   });
 
-  it("keeps every pre-migration Markdown body byte-for-byte unchanged", () => {
+  it("pins every published Markdown body to its reviewed content hash", () => {
     expect(Object.keys(parityHashes)).toHaveLength(28);
 
     for (const page of docsManifest) {
@@ -97,7 +95,9 @@ describe("Fumadocs Markdown transforms", () => {
           children: [
             {
               type: "paragraph",
-              children: [{ type: "text", value: `[!${label}] Keep this text.` }],
+              children: [
+                { type: "text", value: `[!${label}] Keep this text.` },
+              ],
             },
           ],
         },

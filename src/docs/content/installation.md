@@ -1,12 +1,20 @@
 ---
 title: "Installation"
-description: "Install Gigatable into a React 19, TypeScript and Tailwind CSS v4 project with npm, pnpm, yarn or bun, then verify the copied source."
+description: "Install Gigatable into a React 19.2, TypeScript and Tailwind CSS v4 project with npm, pnpm, yarn or bun, then verify the copied source."
 summary: "Install Gigatable with npm, pnpm, yarn, or bun."
 seoTitle: "Install the Gigatable React Data Grid | Gigatable"
-seoDescription: "Install Gigatable into a React 19, TypeScript and Tailwind CSS v4 project with npm, pnpm, yarn or bun, then verify the copied source."
+seoDescription: "Install Gigatable into a React 19.2, TypeScript and Tailwind CSS v4 project with npm, pnpm, yarn or bun, then verify the copied source."
 section: "start"
 sectionTitle: "Start"
-keywords: ["install","cli","requirements","tailwind","typescript"]
+keywords:
+  [
+    "install",
+    "cli",
+    "requirements",
+    "tailwind",
+    "typescript",
+    "tanstack table v9",
+  ]
 audience: "consumer"
 ---
 
@@ -20,10 +28,12 @@ Gigatable expects a modern React TypeScript project:
 
 | Requirement  | Version                      |
 | ------------ | ---------------------------- |
-| React        | 19 or newer                  |
+| React        | 19.2 or newer                |
 | TypeScript   | enabled with `tsconfig.json` |
 | Tailwind CSS | v4                           |
-| Node.js      | 18 or newer                  |
+| Node.js      | 18 or newer (for the CLI)    |
+
+React 19.2 is a hard floor: the grid uses `useEffectEvent`, which earlier React 19 releases do not ship.
 
 ## Install With Your Package Manager
 
@@ -40,24 +50,27 @@ bunx gigatable init
 
 ## What the CLI does
 
-The init command validates your project, prompts for a target directory, and copies the component source into that directory. The default destination is `src/gigatable`.
+The init command checks for `tsconfig.json` and Tailwind CSS, detects your package manager, prompts for a target directory, and copies the source into that directory. The default destination is `src/gigatable`. If the directory already exists, the CLI asks before replacing it.
 
 It also installs the runtime dependencies Gigatable needs:
 
 ```bash
-@tanstack/react-table
-@tanstack/react-virtual
+@tanstack/react-table@^9
+@tanstack/react-store
+@tanstack/react-virtual@^3
 clsx
 ```
+
+Gigatable is built on TanStack Table v9, whose state lives in TanStack Store; that is why `@tanstack/react-store` is installed alongside it.
 
 The website presents these commands as package-manager tabs. They all run the
 same `init` workflow.
 
 ## Optional Cell Source
 
-`gigatable init` includes the grid interaction layer and its basic text editor,
-not domain-specific selectors, dates, numeric and range inputs, badges,
-progress displays, popovers, or dialogs. Applications own that UI.
+`gigatable init` includes the grid interaction layer and its text and number
+editors, not domain-specific selectors, dates, range inputs, badges, progress
+displays, popovers, or dialogs. Applications own that UI.
 
 After installing the core, you can add the dependency-free optional source pack:
 
@@ -72,18 +85,20 @@ bunx gigatable add cells
 
 The command validates the existing Gigatable root, asks where it is installed,
 and copies editable source into its `cells/` directory. It confirms before
-overwriting and installs no packages. Adapt the components to your product and
-design system. Continue with [Optional Cells](/docs/optional-cells) for the
-component APIs and typed column examples.
+overwriting and installs no packages. Adapt the editors and displays to your
+product and design system. Continue with [Optional Cells](/docs/optional-cells/)
+for the editor factories and typed column examples.
 
 ## TypeScript setup
 
-Add the TanStack Table augmentation file to your `tsconfig.json` include list. This enables `meta: { editable: true }` on column definitions.
+There is none. Column options such as `editor` and `parseValue` are typed by the grid's own features, so you do not add anything to `tsconfig.json`. Type your columns with `GigatableColumnDef<TData>`:
 
-```json
-{
-  "include": ["src", "src/gigatable/types/react-table.ts"]
-}
+```tsx
+import type { GigatableColumnDef } from "./gigatable";
+
+const columns: GigatableColumnDef<Person>[] = [
+  { accessorKey: "name", header: "Name" },
+];
 ```
 
 ## Import path
@@ -91,30 +106,53 @@ Add the TanStack Table augmentation file to your `tsconfig.json` include list. T
 After installation, import from the local directory the CLI copied into your project:
 
 ```tsx
-import { Gigatable, useGigatable, EditableCell, themes } from "./gigatable";
+import {
+  applyCellChanges,
+  textEditor,
+  themes,
+  useGigatable,
+} from "./gigatable";
 ```
 
 If you choose a different target path during installation, adjust the import path to match it.
 
 ## Verify the Installation
 
-Import the barrel and render a minimal table:
+Import the barrel and render a minimal read-only grid:
 
 ```tsx
-import { Gigatable, useGigatable } from "./gigatable";
+import { useGigatable, type GigatableColumnDef } from "./gigatable";
 
-const { table } = useGigatable({ columns, data });
+type Person = { id: string; name: string };
 
-return <Gigatable table={table} />;
+const columns: GigatableColumnDef<Person>[] = [
+  { accessorKey: "id", header: "ID" },
+  { accessorKey: "name", header: "Name" },
+];
+const data: Person[] = [{ id: "1", name: "Ada" }];
+const getRowId = (row: Person) => row.id;
+
+export function PeopleGrid() {
+  const table = useGigatable({ columns, data, getRowId });
+
+  return (
+    <table.AppTable>
+      <table.Grid aria-label="People" />
+    </table.AppTable>
+  );
+}
 ```
 
-Continue with [Quickstart](/docs/quickstart) to enable spreadsheet behavior.
+Continue with [Quickstart](/docs/quickstart/) to make it editable.
 
 ## Troubleshooting
 
-| Problem                               | Fix                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------- |
-| `meta.editable` is unknown            | Include the copied TanStack augmentation file in `tsconfig.json`       |
-| Tailwind utilities do not render      | Confirm the target app uses Tailwind CSS v4                            |
-| CLI chooses the wrong package manager | Run the corresponding `npx`, `pnpm dlx`, `yarn dlx`, or `bunx` command |
-| Import cannot be resolved             | Match the import path to the directory chosen during `init`            |
+| Problem                                   | Fix                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `useEffectEvent` is not exported by React | Upgrade `react` and `react-dom` to 19.2 or newer                                     |
+| `editor` is not a known column property   | Type the columns as `GigatableColumnDef<TData>`, not TanStack's bare `ColumnDef`     |
+| Type errors from `@tanstack/react-table`  | Confirm version 9 is installed; Gigatable 2 does not run on v8                       |
+| Tailwind utilities do not render          | Confirm the app uses Tailwind CSS v4 and that it scans the directory Gigatable is in |
+| CLI chooses the wrong package manager     | Run the corresponding `npx`, `pnpm dlx`, `yarn dlx`, or `bunx` command               |
+| Import cannot be resolved                 | Match the import path to the directory chosen during `init`                          |
+| `add cells` reports a 1.x installation    | Re-run `init` first; see [Migrating from 1.x](/docs/migrating-from-v1/)              |

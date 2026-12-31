@@ -36,7 +36,7 @@ for (const [sourceFile, expectedHash] of Object.entries(parity)) {
     errors.push(`${slug}: native Fumadocs page actions are missing`);
   }
 
-  for (const match of html.matchAll(/href="(\/docs(?:\/[a-z-]+)?)"/g)) {
+  for (const match of html.matchAll(/href="(\/docs(?:\/[a-z0-9-]+)?)"/g)) {
     if (!match[1].endsWith("/")) {
       errors.push(`${slug}: non-canonical docs link ${match[1]}`);
     }
@@ -82,7 +82,7 @@ function collectStrings(value) {
 }
 collectStrings(searchIndex);
 const searchUrls = new Set(
-  strings.filter((value) => /^\/docs\/(?:[a-z-]+\/)?$/.test(value)),
+  strings.filter((value) => /^\/docs\/(?:[a-z][a-z0-9-]*\/)?$/.test(value)),
 );
 if (searchUrls.size !== 28) {
   errors.push(`static search contains ${searchUrls.size} docs, expected 28`);

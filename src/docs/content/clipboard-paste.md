@@ -1,12 +1,12 @@
 ---
 title: "Clipboard & Paste"
-description: "Copy and paste rectangular TSV ranges between Gigatable, Excel and Google Sheets with typed parsing, repetition and change callbacks."
-summary: "Copy TSV ranges, parse values, and inspect paste changes."
+description: "Copy, cut and paste rectangular TSV ranges between Gigatable, Excel and Google Sheets with per-column parsing, paste-repeat and change batches."
+summary: "Copy TSV ranges, parse pasted values, and handle paste changes."
 seoTitle: "Excel-Compatible Copy and Paste | Gigatable"
-seoDescription: "Copy and paste rectangular TSV ranges between Gigatable, Excel and Google Sheets with typed parsing, repetition and change callbacks."
+seoDescription: "Copy, cut and paste rectangular TSV ranges between Gigatable, Excel and Google Sheets with per-column parsing, paste-repeat and change batches."
 section: "guides"
 sectionTitle: "Guides"
-keywords: ["clipboard","copy","paste","tsv","parsePastedValue"]
+keywords: ["clipboard", "copy", "paste", "tsv", "parseValue", "enableCellPaste"]
 audience: "consumer"
 ---
 
@@ -20,82 +20,138 @@ Want the interaction model and a live example first? See [React Data Grid with E
 
 ## Enable Clipboard Workflows
 
-Copy is available when cell selection is enabled. Paste also needs the handler returned by `useGigatable`.
+Copy always works. Paste and clearing are table options, and pasted values reach you through `onCellsChange`.
 
 ```tsx
-const { table, paste } = useGigatable({ columns, data });
-
-<Gigatable
-  table={table}
-  allowCellSelection
-  allowRangeSelection
-  allowPaste
-  paste={paste}
-/>;
+const table = useGigatable({
+  columns,
+  data,
+  getRowId,
+  onCellsChange,
+  enableCellPaste: true,
+  enableCellClear: true,
+});
 ```
+
+| Input       | Needs             | Result                                                 |
+| ----------- | ----------------- | ------------------------------------------------------ |
+| Ctrl/Cmd+C  | —                 | Copies the selected rectangle                          |
+| Ctrl/Cmd+X  | `enableCellClear` | Copies, then clears; without the option it only copies |
+| Ctrl/Cmd+V  | `enableCellPaste` | Pastes at the selection                                |
+| Right-click | —                 | Menu with Copy, and Paste when paste is enabled        |
 
 ## Copy Behavior
 
-Ctrl/Cmd+C serializes the selected rectangle in visible row and column order. Newlines separate rows and tabs separate columns.
+Copy serializes the selected rectangle in rendered row and column order. Newlines separate rows and tabs separate columns. Fields containing tabs, newlines or quotes are quoted, and a value a spreadsheet would run as a formula (starting with `=`, `+`, `@`, or `-` not followed by a digit) is prefixed with an apostrophe. A single cell is copied as its plain text.
 
-## External and Internal Paste
-
-External paste starts at the selected cell and advances across visible columns. Internal paste can preserve copied column IDs even if the destination selection starts elsewhere.
+By default a value is copied as `String(value ?? "")`. Change that per column:
 
 ```tsx
-<Gigatable
-  table={table}
-  allowCellSelection
-  allowPaste
-  paste={paste}
-  pasteByColumnId
-/>
+{
+  accessorKey: "price",
+  header: "Price",
+  editor: numberEditor(),
+  formatCopyValue: (value) =>
+    typeof value === "number" ? value.toFixed(2) : "",
+}
 ```
 
-Set `pasteByColumnId={false}` to always paste positionally.
+## Parse Pasted Values
 
-## Repeat Into a Selected Range
-
-When the selected range is larger than the clipboard matrix, Gigatable repeats the source pattern to fill the range. A `1 × 1` value fills every editable target; a multi-cell pattern repeats by row and column.
-
-## Parse Domain Values
-
-Clipboard values begin as strings. Convert them per column with metadata.
+Clipboard values are strings. `parseValue` converts them per column, exactly as it does for typed text. Return `undefined` to reject a value: that cell is skipped and the rest of the paste continues.
 
 ```tsx
-meta: {
-  editable: true,
-  parsePastedValue: (value) => {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
+{
+  accessorKey: "score",
+  header: "Score",
+  editor: numberEditor(),
+  parseValue: (text) => {
+    if (text.trim() === "") return null;
+    const score = Number(text.replace(",", "."));
+    return Number.isFinite(score) ? score : undefined;
   },
 }
 ```
 
-## Inspect Changes
+Without `parseValue`, a paste falls back to the editor's own text parser, as typing does: a `numberEditor()` column stores numbers. A column with neither stores the pasted text as it is, so give non-text columns with picker editors a `parseValue`.
 
-`onPasteComplete` receives the old and new value for every changed cell.
+When parsing needs a lookup, `createPasteParser` builds one parser per multi-row paste, so the lookup is prepared once instead of once per cell:
 
 ```tsx
-<Gigatable
-  table={table}
-  allowCellSelection
-  allowPaste
-  paste={paste}
-  onPasteComplete={(result) => {
-    console.info(`${result.totalChanges} cells changed`, result.changes);
-  }}
+{
+  accessorKey: "ownerId",
+  header: "Owner",
+  editor: textEditor(),
+  createPasteParser: () => {
+    const idByName = new Map(
+      owners.map((owner) => [owner.name.toLowerCase(), owner.id]),
+    );
+    return (text) => idByName.get(text.trim().toLowerCase());
+  },
+}
+```
+
+Single-row pastes and typed edits use `parseValue`, so a column with `createPasteParser` normally declares both.
+
+## Where a Paste Lands
+
+A paste starts at the top-left of the selection and advances across the rendered columns.
+
+`cellPasteMode` decides what happens when the grid's own last copy is pasted back:
+
+| Mode             | Behavior                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `"column-aware"` | The copy goes back into the columns it came from, whatever column is active. The default. |
+| `"sequential"`   | Always paste positionally from the top-left cell of the selection                         |
+
+Text from another application always pastes positionally.
+
+## Repeat Into a Selected Range
+
+When the selected range is larger than the clipboard block, the block repeats to fill it, as in Excel. A `1 × 1` value fills every editable cell in the selection; a multi-cell block repeats by row and column.
+
+## Handle the Changes
+
+A paste arrives as one batch with `info.source === "paste"`:
+
+```tsx
+const onCellsChange = useCallback(
+  (changes: CellChange<Row>[], info: CellChangeInfo) => {
+    setData((rows) => applyCellChanges(rows, changes));
+    if (info.source === "paste") {
+      console.info(`${changes.length} cells pasted`, changes);
+    }
+  },
+  [],
+);
+```
+
+Each `CellChange` includes `rowId`, `rowIndex`, `columnId`, `oldValue`, `newValue` and `row`. After a paste the written block is selected and briefly tinted; turn the tint off with `flashWrittenCells: false`.
+
+## Programmatic Clipboard
+
+```tsx
+const tsv = table.copyCellSelection(); // TSV of the active range, or null
+const changes = table.pasteCellText("Ada\t91\nGrace\t88"); // pastes at the selection
+```
+
+`pasteCellText` respects `enableCellPaste` and returns the changes it made. `parseTsv` and `serializeTsv` are exported for working with the same format yourself.
+
+The context menu's Paste reads the system clipboard, which browsers can block and which needs a secure (HTTPS) page. Handle that with the grid's `onClipboardError` prop; Ctrl/Cmd+V keeps working either way.
+
+```tsx
+<table.Grid
+  aria-label="Scores"
+  onClipboardError={(error) => console.warn("Clipboard blocked", error)}
 />
 ```
 
-Each `CellChange` includes `rowIndex`, `rowId`, `columnId`, `columnHeader`, `oldValue`, and `newValue`.
-
 ## Boundaries and History
 
-- Values outside available rows or columns are ignored.
-- Read-only columns remain unchanged.
-- A paste with no changes does not create new data.
-- With history enabled, the entire paste is a single undo step.
+- Values beyond the last row or column are ignored.
+- Columns without an `editor`, and cells rejected by `canEditCell`, remain unchanged.
+- Cells whose value would not change are left out of the batch; a paste that changes nothing does not call `onCellsChange`.
+- The entire paste is a single undo step.
 
 > [!TIP]
-> Validate domain-specific values in `parsePastedValue` rather than parsing after `onPasteComplete`; the parser controls what reaches table state.
+> Validate domain-specific values in `parseValue` rather than filtering inside `onCellsChange`; the parser controls what reaches the batch, the undo history and your data.
