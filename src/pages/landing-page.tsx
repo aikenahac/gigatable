@@ -368,10 +368,10 @@ export function LandingPage({
             </p>
             <SiteLink
               className={s.textLink}
-              href="/docs/composition/"
+              href="/docs/custom-inputs/"
               navigate={navigate}
             >
-              Explore composition ↗
+              Explore custom editors ↗
             </SiteLink>
           </div>
           <div className={s.sourcePanel} data-reveal>
@@ -386,9 +386,9 @@ export function LandingPage({
               <strong>
                 　　└── gigatable/ <b>← yours to change</b>
               </strong>
-              <span>　　　　├── data-table/</span>
+              <span>　　　　├── features/</span>
+              <span>　　　　├── grid/</span>
               <span>　　　　├── cells/</span>
-              <span>　　　　├── table/</span>
               <span>　　　　├── theme/</span>
               <span>　　　　└── index.ts</span>
             </div>
@@ -412,7 +412,7 @@ export function LandingPage({
             [
               "02",
               "Only what you need.",
-              "Enable interactions explicitly. Bring your own editors, customize your theme, and compose your grid.",
+              "Enable interactions explicitly. Bring your own editors, customize your theme, and shape rows and cells.",
             ],
             [
               "03",
