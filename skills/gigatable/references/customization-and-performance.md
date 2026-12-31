@@ -1,16 +1,16 @@
 # Customization and Performance
 
-## Theme the stock renderer
+## Theme the grid
 
-Use a built-in preset or a partial typed override:
+Pass a preset or a partial typed override to `<table.Grid>`:
 
 ```tsx
-import { Gigatable, themes } from "./gigatable";
+import { themes } from "./gigatable";
 
-<Gigatable table={table} theme={themes.dark} />;
+<table.Grid aria-label="Orders" theme={themes.dark} />;
 
-<Gigatable
-  table={table}
+<table.Grid
+  aria-label="Orders"
   theme={{
     row: { height: "36px" },
     selection: { outline: "#2563eb" },
@@ -18,74 +18,87 @@ import { Gigatable, themes } from "./gigatable";
 />;
 ```
 
-Current built-ins are `themes.light`, `themes.dark`, `themes.minimal`, and `themes.giga`. Confirm against the installed `theme/presets` barrel before using one.
+Presets are `themes.light`, `themes.dark`, `themes.minimal`, and `themes.giga`. Omitted tokens fall back to the light preset, so to restyle another preset spread it first: `{ ...themes.dark, selection: { ...themes.dark.selection, outline: "#7c3aed" } }`.
 
-Theme groups include `header`, `row`, `cell`, `selection`, `paste`, and `fill`. CSS variables prefixed with `--gt-` can override resolved values at a containing element. Keep `theme.row.height` aligned with actual row layout because the virtualizer derives measurements from it.
+Theme groups are `header`, `row`, `cell`, `selection`, `paste`, and `fill`. A theme resolves to `--gt-*` CSS variables on the grid, so plain CSS on a containing element can override any of them. Keep the theme object at module scope or memoized.
 
-## Compose the renderer
+## Size and shape the grid
 
-Use compound parts when the stock virtualized table is insufficient:
+| Prop                | Default                        | Purpose                                                  |
+| ------------------- | ------------------------------ | -------------------------------------------------------- |
+| `maxHeight`         | `var(--gt-table-height, 90vh)` | Height the grid scrolls within (any CSS length)          |
+| `rowHeight`         | theme row height               | Fixed row height in px                                   |
+| `stretchColumns`    | `true`                         | Grow columns to fill the grid until one is sized by hand |
+| `virtualizeColumns` | `true`                         | Render only unpinned columns in view                     |
+| `showFooter`        | `false`                        | Sticky footer from the columns' `footer` definitions     |
+| `className`, `ref`  | —                              | Outer element classes; ref to the scroll container       |
 
-```tsx
-<Gigatable table={table} allowCellSelection>
-  <Gigatable.Table>
-    <Gigatable.Header />
-    <Gigatable.Body>
-      {table.getRowModel().rows.map((row) => (
-        <Table.Row key={row.id}>
-          {row.getVisibleCells().map((cell) => (
-            <Gigatable.Cell key={cell.id} cell={cell} />
-          ))}
-        </Table.Row>
-      ))}
-    </Gigatable.Body>
-  </Gigatable.Table>
-</Gigatable>
-```
+Set `--gt-table-height` on a wrapper to control the default height without a prop. Column widths come from each column's `size`.
 
-Available compound parts are `Table`, `Header`, `Body`, `Footer`, `Cell`, and `FeatureGuide`. Keep `Gigatable.Cell` as the data-cell boundary so selection state, refs, metadata classes, fill previews, and paste highlights remain connected.
+## Customize rows, headers, and footers
 
-Custom bodies own empty and loading states. Use `containerRef` for scroll-container access and `tableStyle` for compound table styling.
+There are no compound parts and no custom body. Customize through:
 
-## Use context only when needed
-
-Call `useGigatableContext<TData>()` below `Gigatable` to access the table, rows, visible columns, selection, enabled features, `getCellState`, scroll container, and row-scroller registration. Prefer compound parts for ordinary customization.
-
-Register a custom virtualizer for off-screen keyboard navigation:
+- column `header`, `cell`, and `footer` renderers (standard TanStack);
+- column `meta.headerProps` / `meta.headerClassName` and `getCellClassName`;
+- `<table.Grid getRowClassName={(row) => …} />`;
+- `<table.Grid rowComponent={Row} />` to wrap each body `<tr>`, for example for drag-and-drop reordering.
 
 ```tsx
-const { registerRowScroller } = useGigatableContext<Row>();
+import type { GigatableRowComponentProps } from "./gigatable";
 
-useEffect(
-  () =>
-    registerRowScroller((rowIndex, behavior, align) => {
-      virtualizer.scrollToIndex(rowIndex, { behavior, align });
-    }),
-  [registerRowScroller, virtualizer],
-);
+function Row({ row, rowProps, children }: GigatableRowComponentProps<Order>) {
+  return (
+    <tr {...rowProps} data-archived={row.original.archived || undefined}>
+      {children}
+    </tr>
+  );
+}
 ```
 
-Return the registration cleanup. Keep one active scroller.
+A custom row must spread `rowProps` on the `<tr>` and render `children` unchanged. Define it at module scope. Empty and loading states are rendered by the application around the grid.
 
-Use `useQuickEdit` only when a custom viewing renderer must transfer an Alt/Option-selected text range into an input or textarea.
+## Read table state without re-rendering everything
+
+The component that calls `useGigatable` does not re-render on table state changes. Choose the narrowest of:
+
+```tsx
+// 1. A selector: the calling component re-renders only when the selected value changes.
+const table = useGigatable(options, (state) => ({
+  canUndo: state.gridHistory.past.length > 0,
+  columnVisibility: state.columnVisibility,
+}));
+table.state.canUndo;
+
+// 2. A small child that subscribes to one slice.
+import { useSelector } from "@tanstack/react-store";
+
+function SavedWidths({ table }: { table: GigatableTable<Order> }) {
+  const columnSizing = useSelector(table.atoms.columnSizing);
+  // …persist columnSizing in an effect
+  return null;
+}
+```
+
+`<table.Subscribe>` is the render-prop equivalent. `useGigatableContext()` returns the table inside `<table.AppTable>`. Do not select selection or editing state in a large component; it changes on every key press.
 
 ## Keep large tables fast
 
-- Keep `columns` and `data` references stable.
-- Supply a stable TanStack `getRowId` when rows reorder.
-- Prefer accessor keys for mutable values.
-- Avoid expensive formatting in mounted cells; memoize domain-heavy views.
-- Mount complex inputs only while editing.
-- Keep controlled TanStack state limited to product needs.
-- Use `"onEnd"` resizing when live width updates are costly.
-- Preserve row virtualization in custom bodies and register their row scroller.
+1. Keep `columns`, editors, `getRowId`, themes, and `rowComponent` at module scope or memoized.
+2. Keep `onCellsChange` stable and update data with `applyCellChanges`, which preserves the identity of untouched rows.
+3. Keep `cell` renderers cheap, with no per-cell store subscriptions; memoize domain-heavy displays.
+4. Do editing work in editors, which mount only while a cell is edited.
+5. Leave `virtualizeColumns` on for wide grids. Turn it off only for grids with few columns when every cell must be in the DOM (find-in-page, end-to-end tests).
+6. Do not rebuild the whole `data` array with new row objects on each change; that re-renders every visible row.
 
-The stock renderer virtualizes rows while headers and visible columns remain mounted.
+Rows are always virtualized. Row height is fixed (`rowHeight` or the theme's), so do not build cells whose height varies.
+
+Why this holds: selection, editing, and fill state live in the table's store and rows subscribe to a derived slice, so a key press re-renders only the rows it touches; column widths are CSS variables, so a resize drag re-renders no body row; history stores change batches, not data snapshots. Do not claim Gigatable is faster than another grid without a benchmark of the user's workload.
 
 ## Preserve accessibility
 
-- Retain native table structure and focusable cells.
-- Give custom editors accessible labels and visible focus.
-- Forward editor keyboard bindings instead of swallowing navigation keys.
-- Do not place unrelated table markup outside `Gigatable.Cell` if spreadsheet interactions must continue to work.
-- Verify keyboard access across selected, editing, read-only, and off-screen cells.
+- Always give `<table.Grid>` an `aria-label`.
+- Give custom editors accessible names and visible focus.
+- Use `handleEditorKeyDown` in custom editors instead of swallowing Enter, Tab, and Escape.
+- Interactive controls inside a display cell must be real buttons or links with names.
+- Verify keyboard access across selected, editing, read-only, pinned, and off-screen cells.

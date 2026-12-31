@@ -1,101 +1,140 @@
 # Spreadsheet Features
 
-## Wire features and handlers together
+## Enable features with table options
 
-Selection is the foundation for editing, clipboard, fill, and clearing. Enable only the behaviors the product needs:
+Behavior is configured on `useGigatable`, not on the rendered component. Every write arrives in `onCellsChange`; there are no per-feature handlers to pass.
 
 ```tsx
-const { table, paste, applyFill, applyHorizontalFill, undo, redo } =
-  useGigatable({
+const table = useGigatable(
+  {
     columns,
     data,
-    history: true,
+    getRowId,
+    onCellsChange,
+    gridSelectionMode: "range",
+    enableCellPaste: true,
+    enableCellClear: true,
+    cellFillMode: "both",
+    gridHistoryLimit: 50,
     enableColumnResizing: true,
     columnResizeMode: "onChange",
-  });
+  },
+  (state) => ({
+    canUndo: state.gridHistory.past.length > 0,
+    canRedo: state.gridHistory.future.length > 0,
+  }),
+);
 
-<Gigatable
-  table={table}
-  allowCellSelection
-  allowRangeSelection
-  allowQuickEdit
-  allowPaste
-  paste={paste}
-  allowFillHandle
-  fillDirection="both"
-  applyFill={applyFill}
-  applyHorizontalFill={applyHorizontalFill}
-  allowHistory
-  undo={undo}
-  redo={redo}
-  allowColumnResizing
-/>;
+return (
+  <table.AppTable>
+    <table.Grid aria-label="Orders" />
+  </table.AppTable>
+);
 ```
 
-Required pairings:
+| Behavior                         | Option                                   | Default          |
+| -------------------------------- | ---------------------------------------- | ---------------- |
+| Selection, navigation, copy      | always on; shape via `gridSelectionMode` | `"range"`        |
+| Editing                          | column `editor`                          | none             |
+| Paste                            | `enableCellPaste: true`                  | `false`          |
+| Delete/Backspace clear, cut      | `enableCellClear: true`                  | `false`          |
+| Fill handle                      | `cellFillMode`                           | `"none"`         |
+| Undo/redo                        | `gridHistoryLimit`                       | `30` (`0` = off) |
+| Resize handles                   | `enableColumnResizing: true`             | off              |
+| Flash written cells              | `flashWrittenCells`                      | `true`           |
+| Open next editor after Enter/Tab | `autoEditOnNavigate`                     | `false`          |
 
-| Behavior                 | Configuration                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| Cell navigation and copy | `allowCellSelection`                                                                    |
-| Rectangular ranges       | `allowCellSelection` + `allowRangeSelection`                                            |
-| Single-column ranges     | `allowCellSelection` + `singleColumnCellSelection`, without rectangular ranges          |
-| Paste                    | `allowCellSelection` + `allowPaste` + `paste`                                           |
-| Vertical fill            | selection + `allowFillHandle` + `applyFill`                                             |
-| Horizontal fill          | selection + `allowFillHandle` + horizontal/both `fillDirection` + `applyHorizontalFill` |
-| History shortcuts        | hook `history: true` + `allowHistory` + `undo` + `redo`                                 |
-| Resizing                 | hook `enableColumnResizing` + component `allowColumnResizing`                           |
-
-Mutations skip columns that are not editable.
+Paste, fill, and clear only write editable cells: the column has an `editor` and `canEditCell(row)` is not false. Read-only cells inside a range are skipped.
 
 ## Selection
 
-- Click selects one cell.
-- Drag, Shift+click, or Shift+Arrow extends an enabled range.
-- `singleColumnCellSelection` constrains ranges to the anchor column and is intended to replace, not accompany, rectangular range selection.
-- Arrow keys and Tab navigate visible rows and columns.
-- Ctrl/Cmd+Home and Ctrl/Cmd+End jump to the first or last visible cell.
-- Off-screen navigation asks the registered row virtualizer to scroll before focusing.
+- `gridSelectionMode`: `"range"` (rectangles), `"column"` (ranges inside one column), or `"cell"` (one cell).
+- Click selects a cell. Drag, Shift+click, or Shift+Arrow extends the range.
+- Arrow keys move; Ctrl/Cmd+Arrow jumps to the edge; Home/End go to the row's start/end (with Ctrl/Cmd also the first/last row); PageUp/PageDown move a page; Tab/Shift+Tab go to the next/previous cell.
+- Ctrl/Cmd+A selects everything; Escape collapses the range.
+- Programmatic: `table.getActiveCell()`, `table.getActiveCellBounds()`, `table.selectGridCell(rowId, columnId)`, `table.extendCellSelectionTo(rowId, columnId)`, `table.moveActiveCell("down", { extend, jump })`, `table.requestGridFocus({ rowId, columnId })` (scrolls to the cell and focuses it, also for virtualized rows).
 
 ## Clipboard
 
-Copy serializes the selected rectangle as tab-separated rows in visible row and column order. Paste begins at the active cell, skips non-editable columns, and can repeat smaller clipboard data into a larger selected range.
+Copy (Ctrl/Cmd+C or the right-click menu) serializes the active range as TSV, compatible with Excel and Google Sheets, using each column's `formatCopyValue`. Copy works without any option.
 
-Use `meta.parsePastedValue` for non-string domain values. `onPasteComplete` receives:
+Paste needs `enableCellPaste: true`. It starts at the active cell, repeats a smaller block to fill a larger selection, runs each value through the column's `parseValue`, skips non-editable cells and rejected values, and delivers one batch with `info.source === "paste"`.
 
-```ts
-interface PasteResult {
-  changes: CellChange[];
-  totalChanges: number;
-}
+```tsx
+const onCellsChange = useCallback(
+  (changes: CellChange<Order>[], info: CellChangeInfo) => {
+    setData((rows) => applyCellChanges(rows, changes));
+    if (info.source === "paste") {
+      notify(`Pasted ${changes.length} cells`);
+    }
+  },
+  [],
+);
 ```
 
-`pasteByColumnId` defaults to `true` and preserves column identities for internal Gigatable copies. Disable it when positional pasting is explicitly preferred.
+- `cellPasteMode: "column-aware"` (default) pastes the grid's own copy back into the columns it came from; `"sequential"` always maps pasted columns onto the columns right of the active cell.
+- Cut (Ctrl/Cmd+X) copies, and clears when `enableCellClear` is on.
+- The context menu's Paste reads the clipboard through the browser API; pass `onClipboardError` to `<table.Grid>` to handle a blocked read. Ctrl/Cmd+V keeps working either way.
+- Programmatic: `table.copyCellSelection()` returns TSV or `null`; `table.pasteCellText(tsv)` and `table.clearCellSelection()` return the applied `CellChange[]`. `parseTsv` and `serializeTsv` are exported.
 
 ## Fill and clearing
 
-The fill handle repeats source values; it does not infer numeric or date series. `fillDirection` accepts `"vertical"`, `"horizontal"`, or `"both"` and defaults to `"vertical"`.
+`cellFillMode` is `"none"`, `"vertical"`, `"horizontal"`, or `"both"`. Any value but `"none"` shows the fill handle at the range's corner. Fill copies the source value; it does not infer numeric or date series. The batch has `info.source === "fill"`.
 
-Set `meta.allowFill: false` to exclude a mutable column. Set `meta.formatFillPreview` when the stored value needs display formatting.
+Set `enableCellFill: false` on an editable column to exclude it. Set `formatFillPreview` when the stored value needs display formatting in the drag preview.
 
-Delete or Backspace clears editable selected cells. The default cleared value is `null`; override it with `meta.getClearedValue`.
+With `enableCellClear: true`, Delete or Backspace writes each editable selected cell's `getClearedValue(row)` (default `null`) as one batch with `info.source === "clear"`. Set `getClearedValue` on columns whose type does not allow `null`.
 
 ## History
 
-History groups each edit, paste, fill, or multi-cell clear into one undo entry. The default maximum is 20; pass `maxHistorySize` to change it. Use `clear` to discard undo/redo stacks and `reset(nextData)` to establish a new baseline when those functions exist in the installed version.
+Each edit, paste, fill, or clear is one undo step. History stores ids and values, and replays through `onCellsChange` with `info.source` `"undo"` or `"redo"`, so the same reducer handles it. Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes.
+
+- `gridHistoryLimit` sets the depth (default `30`); `0` turns undo/redo off.
+- `table.undoCellChanges()`, `table.redoCellChanges()`, `table.getCanUndoCellChanges()`, `table.getCanRedoCellChanges()`, `table.clearCellHistory()`.
+- For reactive toolbar buttons, select the flags as in the example above and read `table.state.canUndo`. Calling `table.getCanUndoCellChanges()` during render does not re-render the component.
+- Call `table.clearCellHistory()` after replacing the data wholesale.
 
 ## Resizing
 
-Enable TanStack resizing in `useGigatable` and header handles on `Gigatable`. Use controlled `columnSizing` state to persist widths. Prefer `columnResizeMode: "onEnd"` when live resizing is too expensive.
+Set `enableColumnResizing: true`; add `columnResizeMode: "onChange"` for live resizing (widths are CSS variables, so a drag re-renders no body row). Double-clicking a handle resets the width. Persist widths with `initialState.columnSizing` plus a small component that reads `useSelector(table.atoms.columnSizing)`, or control `state.columnSizing` / `onColumnSizingChange`.
+
+`<table.Grid stretchColumns>` (default `true`) grows columns to fill the grid until one is sized by hand.
+
+## Pinning, sorting, filtering
+
+These are plain TanStack Table v9 options and state.
+
+```tsx
+const table = useGigatable({
+  columns,
+  data,
+  getRowId,
+  onCellsChange,
+  initialState: {
+    columnPinning: { start: ["id", "name"], end: [] },
+    sorting: [{ id: "name", desc: false }],
+  },
+});
+```
+
+- Pinning state is `{ start, end }`, not `{ left, right }`.
+- Client-side sorting and filtering are built in and run once `sorting` or `columnFilters` state is set. Do not pass row-model factories. Toggle sorting from a `header` renderer with `column.getToggleSortingHandler()` and `column.getIsSorted()`.
+- Pass `manualSorting: true` / `manualFiltering: true` when the server sorts or filters, and feed the resulting rows in as `data`.
+- Changes stay correct under sorting and filtering because they carry `rowId` and the row's index in `data`.
 
 ## Keyboard and pointer checks
 
-| Input                           | Expected result                        |
-| ------------------------------- | -------------------------------------- |
-| Enter                           | Start editing, or commit and move down |
-| Tab / Shift+Tab                 | Commit and move horizontally           |
-| Escape                          | Cancel editing                         |
-| Ctrl/Cmd+C and V                | Copy/paste TSV                         |
-| Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z   | Undo/redo                              |
-| Delete / Backspace              | Clear editable selection               |
-| Drag fill handle                | Repeat source values                   |
-| Drag / double-click header edge | Resize / reset width                   |
+| Input                                 | Expected result                               |
+| ------------------------------------- | --------------------------------------------- |
+| Enter, F2, double-click               | Start editing                                 |
+| Any printable key                     | Start editing with that character             |
+| Enter / Tab in an editor              | Commit and move down / right (Shift reverses) |
+| Escape                                | Cancel the edit, then collapse the range      |
+| Alt/Option+click or drag              | Edit with the dragged text selected           |
+| Alt/Option+ArrowDown                  | Open the cell's overlay editor                |
+| Ctrl/Cmd+C / X / V                    | Copy, cut, paste TSV                          |
+| Delete / Backspace                    | Clear editable selection (`enableCellClear`)  |
+| Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Y     | Undo, redo                                    |
+| Right-click                           | Copy / Paste menu                             |
+| Drag the square at the range's corner | Fill                                          |
+| Drag / double-click a header edge     | Resize / reset width                          |
