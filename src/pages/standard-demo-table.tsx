@@ -109,6 +109,8 @@ export function BiobankRegistryDemo() {
     startedAt: 0,
     commitStartedAt: 0,
     preparationMs: 0,
+    // A dataset load is being timed. Edits change `data` too, and must not be reported as a load.
+    isPending: true,
   });
 
   const handleCellsChange = useCallback(
@@ -140,6 +142,9 @@ export function BiobankRegistryDemo() {
   useLayoutEffect(() => {
     const commitAt = performance.now();
     const measurement = measurementRef.current;
+    if (!measurement.isPending) {
+      return;
+    }
     if (!measurement.startedAt) {
       measurement.startedAt = commitAt;
       measurement.commitStartedAt = commitAt;
@@ -148,6 +153,7 @@ export function BiobankRegistryDemo() {
     let secondFrame = 0;
     const firstFrame = requestAnimationFrame(() => {
       secondFrame = requestAnimationFrame(() => {
+        measurement.isPending = false;
         setMetrics({
           preparationMs: measurement.preparationMs,
           commitMs,
@@ -169,6 +175,7 @@ export function BiobankRegistryDemo() {
       startedAt,
       commitStartedAt: performance.now(),
       preparationMs,
+      isPending: true,
     };
     setSelectedSize(nextSize);
     setMetrics({
