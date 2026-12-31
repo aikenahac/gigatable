@@ -1,7 +1,13 @@
-import type { CSSProperties } from "react";
-import type { ColumnDef } from "@tanstack/react-table";
-import { EditableCell, Gigatable, themes, useGigatable } from "../../gigatable";
-import type { EditableCellInputProps } from "../../gigatable";
+import { useCallback, useState, type CSSProperties } from "react";
+import {
+  applyCellChanges,
+  numberEditor,
+  textEditor,
+  themes,
+  useGigatable,
+  type CellChange,
+  type GigatableColumnDef,
+} from "../../gigatable";
 
 interface PreviewStrain extends Record<string, unknown> {
   id: string;
@@ -97,65 +103,40 @@ const previewData: Array<PreviewStrain> = [
   },
 ];
 
-const PreviewTextInput = ({
-  value,
-  onChange,
-  onBlur,
-  onKeyDown,
-}: EditableCellInputProps<unknown>) => (
-  <input
-    aria-label="Cell value"
-    autoFocus
-    value={String(value ?? "")}
-    onChange={onChange}
-    onBlur={onBlur}
-    onKeyDown={onKeyDown}
-  />
-);
+const text = textEditor<PreviewStrain>();
+const number = numberEditor<PreviewStrain>();
 
-const previewColumns: Array<ColumnDef<PreviewStrain>> = [
+const previewColumns: Array<GigatableColumnDef<PreviewStrain>> = [
   { accessorKey: "id", header: "ID", size: 96 },
-  {
-    accessorKey: "name",
-    header: "Name",
-    size: 190,
-    cell: (cell) => <EditableCell {...cell} renderInput={PreviewTextInput} />,
-    meta: { editable: true },
-  },
+  { accessorKey: "name", header: "Name", size: 190, editor: text },
   { accessorKey: "project", header: "Project", size: 210 },
   { accessorKey: "storage", header: "Storage", size: 132 },
-  {
-    accessorKey: "ph",
-    header: "pH",
-    size: 96,
-    cell: (cell) => <EditableCell {...cell} renderInput={PreviewTextInput} />,
-    meta: {
-      editable: true,
-      parsePastedValue: (value) => Number(value),
-    },
-  },
-  {
-    accessorKey: "viability",
-    header: "Viability",
-    size: 136,
-    cell: (cell) => <EditableCell {...cell} renderInput={PreviewTextInput} />,
-    meta: {
-      editable: true,
-      parsePastedValue: (value) => Number(value),
-    },
-  },
+  { accessorKey: "ph", header: "pH", size: 96, editor: number },
+  { accessorKey: "viability", header: "Viability", size: 136, editor: number },
   { accessorKey: "status", header: "Status", size: 190 },
 ];
 
+const getPreviewRowId = (row: PreviewStrain) => row.id;
+
 export function LivePreview() {
-  const { table, paste, applyFill, applyHorizontalFill, undo, redo } =
-    useGigatable({
-      columns: previewColumns,
-      data: previewData,
-      history: true,
-      enableColumnResizing: true,
-      columnResizeMode: "onChange",
-    });
+  const [data, setData] = useState(previewData);
+  const handleCellsChange = useCallback(
+    (changes: Array<CellChange<PreviewStrain>>) => {
+      setData((rows) => applyCellChanges(rows, changes));
+    },
+    [],
+  );
+  const table = useGigatable({
+    columns: previewColumns,
+    data,
+    getRowId: getPreviewRowId,
+    onCellsChange: handleCellsChange,
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
+    enableCellPaste: true,
+    enableCellClear: true,
+    cellFillMode: "both",
+  });
   return (
     <div
       className="gt-landing-preview"
@@ -163,23 +144,9 @@ export function LivePreview() {
         { "--gt-table-height": "310px", colorScheme: "light" } as CSSProperties
       }
     >
-      <Gigatable
-        theme={themes.light}
-        table={table}
-        fillDirection="both"
-        paste={paste}
-        undo={undo}
-        redo={redo}
-        applyFill={applyFill}
-        applyHorizontalFill={applyHorizontalFill}
-        allowRangeSelection
-        allowColumnResizing
-        allowCellSelection
-        allowFillHandle
-        allowQuickEdit
-        allowHistory
-        allowPaste
-      />
+      <table.AppTable>
+        <table.Grid aria-label="Strain registry preview" theme={themes.light} />
+      </table.AppTable>
     </div>
   );
 }

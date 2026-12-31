@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$SkillReleaseVersion = "skills-v1.0.0"
+$SkillReleaseVersion = "skills-v2.0.0"
 $RegistryDigest = "37f082488fbdb6213d2bcd846ce0f9647973b963b298a90262d161b846089572"
 $Repository = "aikenahac/gigatable"
 $SkillName = "gigatable"

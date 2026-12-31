@@ -17,12 +17,23 @@ function findProjectRoot(startDir: string): string {
   return startDir;
 }
 
-/** Checks that a selected directory contains the source-installed core. */
+/** Checks that a selected directory contains the source-installed Gigatable 2 core. */
 export function isGigatableRoot(directory: string): boolean {
   return (
     fs.existsSync(path.join(directory, "index.ts")) &&
-    fs.existsSync(path.join(directory, "data-table", "gigatable.tsx"))
+    fs.existsSync(path.join(directory, "gigatable-kit.ts"))
   );
+}
+
+/** A 1.x installation: its cells are built on `EditableCell`, which Gigatable 2 replaced with editors. */
+export function isLegacyGigatableRoot(directory: string): boolean {
+  return fs.existsSync(path.join(directory, "data-table", "gigatable.tsx"));
+}
+
+function describeMissingRoot(directory: string, label: string): string {
+  return isLegacyGigatableRoot(directory)
+    ? `${label} is a Gigatable 1.x installation, and these cells need Gigatable 2. Run "npx gigatable init" to upgrade it first (see https://gigatable.dev/docs/migrating-from-v1/).`
+    : `No Gigatable installation found at ${label}. Run "npx gigatable init" first.`;
 }
 
 /** Copies the optional pack. Exported so installer behavior can be tested. */
@@ -32,9 +43,7 @@ export function copyCellsTemplate(
   overwrite = false,
 ): string {
   if (!isGigatableRoot(gigatableRoot)) {
-    throw new Error(
-      `No Gigatable installation found at ${gigatableRoot}. Run "npx gigatable init" first.`,
-    );
+    throw new Error(describeMissingRoot(gigatableRoot, gigatableRoot));
   }
   if (!fs.existsSync(templateDirectory)) {
     throw new Error(
@@ -70,8 +79,7 @@ export async function addCells(): Promise<void> {
     name: "rootPathRaw",
     message: "Where is Gigatable installed?",
     initial: "src/gigatable",
-    validate: (value: string) =>
-      value.trim() ? true : "Path cannot be empty",
+    validate: (value: string) => (value.trim() ? true : "Path cannot be empty"),
   });
   if (!rootPathRaw) return;
 
@@ -81,7 +89,7 @@ export async function addCells(): Promise<void> {
   );
   if (!isGigatableRoot(gigatableRoot)) {
     throw new Error(
-      `No Gigatable installation found at ${(rootPathRaw as string).trim()}. Run "npx gigatable init" first.`,
+      describeMissingRoot(gigatableRoot, (rootPathRaw as string).trim()),
     );
   }
 
@@ -105,7 +113,7 @@ export async function addCells(): Promise<void> {
   );
   console.log(
     pc.dim(
-      "  No dependencies were installed. Import components from your local ./cells barrel.",
+      "  No dependencies were installed. Import editors and display cells from your local ./cells barrel.",
     ),
   );
 }

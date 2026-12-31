@@ -8,7 +8,11 @@ import {
 import { join } from "path";
 import { tmpdir } from "os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { copyCellsTemplate, isGigatableRoot } from "../add-cells";
+import {
+  copyCellsTemplate,
+  isGigatableRoot,
+  isLegacyGigatableRoot,
+} from "../add-cells";
 
 describe("add cells", () => {
   let directory: string;
@@ -19,10 +23,10 @@ describe("add cells", () => {
     directory = mkdtempSync(join(tmpdir(), "gigatable-cells-"));
     root = join(directory, "src", "gigatable");
     template = join(directory, "template");
-    mkdirSync(join(root, "data-table"), { recursive: true });
+    mkdirSync(root, { recursive: true });
     mkdirSync(template, { recursive: true });
     writeFileSync(join(root, "index.ts"), "");
-    writeFileSync(join(root, "data-table", "gigatable.tsx"), "");
+    writeFileSync(join(root, "gigatable-kit.ts"), "");
     writeFileSync(join(template, "index.ts"), "export const cells = true;");
   });
 
@@ -53,6 +57,19 @@ describe("add cells", () => {
   it("rejects a directory without the installed core", () => {
     expect(() => copyCellsTemplate(template, directory)).toThrow(
       "No Gigatable installation",
+    );
+  });
+
+  it("tells a 1.x installation to upgrade instead of copying v2 cells into it", () => {
+    const legacy = join(directory, "legacy");
+    mkdirSync(join(legacy, "data-table"), { recursive: true });
+    writeFileSync(join(legacy, "index.ts"), "");
+    writeFileSync(join(legacy, "data-table", "gigatable.tsx"), "");
+
+    expect(isGigatableRoot(legacy)).toBe(false);
+    expect(isLegacyGigatableRoot(legacy)).toBe(true);
+    expect(() => copyCellsTemplate(template, legacy)).toThrow(
+      "Gigatable 1.x installation",
     );
   });
 });

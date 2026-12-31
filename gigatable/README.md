@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/gigatable.svg)](https://www.npmjs.com/package/gigatable)
 [![license](https://img.shields.io/badge/license-MIT-22c55e.svg)](https://github.com/aikenahac/gigatable/blob/master/LICENSE)
 
-Gigatable is the open-source, source-installed React data grid with Excel-like interactions and TanStack control. It includes spreadsheet navigation, quick editing, range clearing, Excel-compatible copy/paste, directional fill, compound rendering, column resizing, virtualization, and undo/redo.
+Gigatable is the open-source, source-installed React data grid with Excel-like interactions and TanStack control. It includes spreadsheet navigation, inline and overlay editors, range clearing, Excel-compatible copy/paste, directional fill, column resizing and pinning, row and column virtualization, and undo/redo, built on TanStack Table v9.
 
 > **Install:** `npx gigatable init` copies the source files directly into your project. You own the code.
 
@@ -21,16 +21,17 @@ source rather than requiring shadcn/ui or browser-native picker styling.
 
 ## Product Fit
 
-Choose Gigatable for React 19 and TypeScript applications that need TanStack
+Choose Gigatable for React 19.2+ and TypeScript applications that need TanStack
 Table control, spreadsheet-style data entry, and locally owned source. Choose a
 different grid when formulas, workbooks, pivoting, extensive enterprise modules,
 vendor support, or a non-React platform is central.
 
 ## Requirements
 
-- React 19+
+- React 19.2+
 - TypeScript
 - Tailwind CSS v4
+- TanStack Table v9 (installed by `init`)
 - Node 18+
 
 ## Install
@@ -41,287 +42,362 @@ npx gigatable init
 
 This will:
 
-1. Prompt for a target directory (default: `src/gigatable`)
-2. Check for TypeScript and Tailwind CSS v4
-3. Copy all component files into your project
-4. Install peer dependencies: `@tanstack/react-table`, `@tanstack/react-virtual`, `clsx`
+1. Check for TypeScript and Tailwind CSS v4
+2. Prompt for a target directory (default: `src/gigatable`)
+3. Copy the grid source into your project
+4. Install dependencies: `@tanstack/react-table@^9`, `@tanstack/react-store`, `@tanstack/react-virtual@^3`, `clsx`
+
+## Upgrading from 1.x
+
+Gigatable 2 is a breaking release built on TanStack Table v9. `<Gigatable>` and its `allow*` props, `EditableCell`, `meta.editable` and the handlers returned by `useGigatable` are gone: behaviour is table options, columns declare an `editor`, and your component owns the rows through `onCellsChange`. Running `npx gigatable init` over a 1.x directory replaces it after confirmation. Follow the [migration guide](https://gigatable.dev/docs/migrating-from-v1/).
 
 ## Quick Start
 
 ```tsx
-// app.tsx
-import { Gigatable, useGigatable } from "./gigatable";
-import { columns } from "./columns";
-import { myData } from "./data";
+import { useCallback, useState } from "react";
+import {
+  applyCellChanges,
+  numberEditor,
+  textEditor,
+  themes,
+  useGigatable,
+  type CellChange,
+  type GigatableColumnDef,
+} from "./gigatable";
 
-export function App() {
-  const { table, paste, applyFill, applyHorizontalFill, undo, redo } =
-    useGigatable({
-      columns,
-      data: myData,
-      enableColumnResizing: true,
-      columnResizeMode: "onChange",
-      history: true,
-    });
+type Person = { id: string; name: string; age: number | null };
+
+// Module scope: column and editor identities must be stable.
+const columns: GigatableColumnDef<Person>[] = [
+  { accessorKey: "id", header: "ID", size: 80 },
+  { accessorKey: "name", header: "Name", size: 200, editor: textEditor() },
+  { accessorKey: "age", header: "Age", size: 100, editor: numberEditor() },
+];
+
+const getRowId = (row: Person) => row.id;
+
+export function People({ initialRows }: { initialRows: Person[] }) {
+  const [data, setData] = useState(initialRows);
+  const onCellsChange = useCallback((changes: CellChange<Person>[]) => {
+    setData((rows) => applyCellChanges(rows, changes));
+  }, []);
+
+  const table = useGigatable({
+    columns,
+    data,
+    getRowId,
+    onCellsChange,
+    enableCellPaste: true,
+    enableCellClear: true,
+    cellFillMode: "both",
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
+  });
 
   return (
-    <Gigatable
-      table={table}
-      allowCellSelection
-      allowRangeSelection
-      allowQuickEdit
-      allowHistory
-      allowPaste
-      allowFillHandle
-      fillDirection="both"
-      allowColumnResizing
-      paste={paste}
-      applyFill={applyFill}
-      applyHorizontalFill={applyHorizontalFill}
-      undo={undo}
-      redo={redo}
-    />
+    <table.AppTable>
+      <table.Grid aria-label="People" theme={themes.light} maxHeight="70vh" />
+    </table.AppTable>
   );
 }
 ```
 
+Your component owns the rows. Every edit, paste, fill, clear, undo and redo
+arrives as one batch through `onCellsChange`, and `applyCellChanges` writes it
+into your array. Always pass `getRowId`: selection, history and change batches
+identify rows by id.
+
 ## Column Definitions
 
-Use TanStack Table's `ColumnDef` format. Mark editable columns with `meta: { editable: true }` and wrap the cell with `<EditableCell>`.
+Use `GigatableColumnDef<TData>`, TanStack Table's column definition with the grid's column options. A column becomes editable by declaring an `editor`; its `cell` stays a plain display.
 
 ```tsx
 // columns.tsx
-import { ColumnDef } from "@tanstack/react-table";
-import { EditableCell, EditableCellInputProps } from "./gigatable";
+import { numberEditor, textEditor, type GigatableColumnDef } from "./gigatable";
 
-const TextInput = ({
-  value,
-  onChange,
-  onKeyDown,
-  onBlur,
-}: EditableCellInputProps<string>) => (
-  <input
-    autoFocus
-    value={value as string}
-    onChange={onChange}
-    onKeyDown={onKeyDown}
-    onBlur={onBlur}
-  />
-);
+type MyRow = { id: string; name: string; score: number | null };
 
-const NumberInput =
-  (step = 1) =>
-  ({
-    value,
-    onDraftChange,
-    onKeyDown,
-    onBlur,
-  }: EditableCellInputProps<number>) => (
-    <input
-      autoFocus
-      type="number"
-      step={step}
-      value={value as number}
-      onChange={(event) => onDraftChange(Number(event.target.value))}
-      onKeyDown={onKeyDown}
-      onBlur={onBlur}
-    />
-  );
-
-export const columns: ColumnDef<MyRow, unknown>[] = [
+export const columns: GigatableColumnDef<MyRow>[] = [
   {
     accessorKey: "id",
     header: "ID",
     size: 80,
-    // no meta.editable — read-only
+    // no editor — read-only
   },
   {
     accessorKey: "name",
     header: "Name",
     size: 200,
-    cell: (cell) => <EditableCell {...cell} renderInput={TextInput} />,
-    meta: { editable: true },
+    editor: textEditor(),
   },
   {
     accessorKey: "score",
     header: "Score",
     size: 100,
-    cell: (cell) => <EditableCell {...cell} renderInput={NumberInput(0.1)} />,
-    meta: { editable: true },
+    editor: numberEditor(),
+    canEditCell: (row) => row.id !== "locked",
   },
 ];
 ```
 
-## TypeScript Setup
+`defaultColumn: { editor: textEditor() }` makes every column editable. No `tsconfig.json` changes or type augmentation files are needed.
 
-Add the type augmentation file to your `tsconfig.json`:
+### Custom editors
 
-```json
+An editor exists only while its cell is edited. The grid owns the session: an editor calls `commit`, `close` or `cancel` and never opens or closes itself.
+
+```tsx
+import { useState } from "react";
+import {
+  gridCellInputClassName,
+  handleEditorKeyDown,
+  type GridEditor,
+  type GridEditorProps,
+} from "./gigatable";
+
+function UpperCaseInput(props: GridEditorProps) {
+  const [draft, setDraft] = useState(
+    props.initialInput ?? String(props.value ?? ""),
+  );
+  return (
+    <input
+      autoFocus
+      className={gridCellInputClassName}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value.toUpperCase())}
+      onBlur={() => props.commit(draft)}
+      onKeyDown={(event) => handleEditorKeyDown(event, props, () => draft)}
+    />
+  );
+}
+
+export const upperCaseEditor: GridEditor = {
+  kind: "inline",
+  startsOnType: true,
+  render: (props) => <UpperCaseInput {...props} />,
+};
+```
+
+Use `overlayEditor(render, options)` for pickers, popovers and dialogs anchored to `props.cellRef`. See the [editors reference](https://gigatable.dev/docs/editors-api/).
+
+## Cells Kit
+
+```bash
+npx gigatable add cells
+```
+
+Copies optional, dependency-free source into `./gigatable/cells`:
+
+- Editors: `selectEditor`, `dateEditor`, `numberCellEditor`, `popoverEditor`, `dialogEditor`
+- Displays: `BadgeCell`, `ProgressCell`, `CellTrigger`
+- Parsers: `parseSelectValue`, `parseIsoDateValue`, `parseNumberCellValue`
+
+```tsx
 {
-  "include": ["src", "src/gigatable/types/react-table.ts"]
+  accessorKey: "status",
+  cell: ({ row }) => <BadgeCell label={row.original.status} tone="info" />,
+  editor: selectEditor<Ticket, Status>({ options: statusOptions, ariaLabel: "Status" }),
+  parseValue: parseSelectValue(statusOptions),
 }
 ```
 
-This enables the `meta: { editable: true }` property on column definitions without type errors.
+See [Optional cells](https://gigatable.dev/docs/optional-cells/).
 
 ## API Reference
 
-### `useGigatable(options)`
+### `useGigatable(options, selector?)`
 
-Wraps TanStack Table's `useReactTable`. Accepts all standard `TableOptions<TData>` except `getCoreRowModel` (added automatically).
+Takes TanStack Table v9 options (without `features`) plus the grid options below and returns the table. The calling component does not re-render on table state changes unless you pass a `selector`; what it returns is `table.state`.
 
-| Option                 | Type                         | Default          | Description                                                          |
-| ---------------------- | ---------------------------- | ---------------- | -------------------------------------------------------------------- |
-| `columns`              | `ColumnDef<TData, TValue>[]` | required         | TanStack column definitions                                          |
-| `data`                 | `TData[]`                    | required         | Row data. Synced to internal state when the array reference changes. |
-| `history`              | `boolean`                    | `false`          | Enable undo/redo tracking                                            |
-| `maxHistorySize`       | `number`                     | `20`             | Max undo steps retained                                              |
-| `enableColumnResizing` | `boolean`                    | TanStack default | Enable TanStack column resizing state and handlers                   |
-| `columnResizeMode`     | `"onChange"` or `"onEnd"`    | TanStack default | Use `"onChange"` for live width updates while dragging               |
+```tsx
+const table = useGigatable(options, (state) => ({
+  canUndo: state.gridHistory.past.length > 0,
+  canRedo: state.gridHistory.future.length > 0,
+}));
 
-**Returns:** `{ table, paste, applyFill, applyHorizontalFill, clearCells, undo, redo, clear, reset, canUndo, canRedo }`
+<button disabled={!table.state.canUndo} onClick={() => table.undoCellChanges()}>
+  Undo
+</button>;
+```
 
-### `<Gigatable>`
+| Option                 | Type                                             | Default          | Description                                                                 |
+| ---------------------- | ------------------------------------------------ | ---------------- | --------------------------------------------------------------------------- |
+| `columns`              | `GigatableColumnDef<TData>[]`                    | required         | Column definitions. Keep them at module scope or memoized.                  |
+| `data`                 | `TData[]`                                        | required         | Your rows. The table never copies or mutates them.                          |
+| `getRowId`             | `(row) => string`                                | —                | Always pass it: selection and history identify rows by id.                  |
+| `onCellsChange`        | `(changes, info) => void`                        | —                | Receives every write as one batch. `info.source` says what caused it.       |
+| `gridSelectionMode`    | `"range" \| "column" \| "cell"`                  | `"range"`        | Rectangles, ranges inside one column, or a single cell.                     |
+| `enableCellPaste`      | `boolean`                                        | `false`          | Ctrl/Cmd+V and the context menu's Paste write into the grid.                |
+| `enableCellClear`      | `boolean`                                        | `false`          | Delete/Backspace clear the selection; cut also clears.                      |
+| `cellPasteMode`        | `"column-aware" \| "sequential"`                 | `"column-aware"` | Whether the grid's own copy pastes back into the columns it came from.      |
+| `cellFillMode`         | `"none" \| "vertical" \| "horizontal" \| "both"` | `"none"`         | Shows the fill handle and sets the directions it drags in.                  |
+| `gridHistoryLimit`     | `number`                                         | `30`             | Undo depth. `0` turns undo/redo off.                                        |
+| `autoEditOnNavigate`   | `boolean`                                        | `false`          | An edit committed with Enter/Tab opens the editor of the cell it lands on.  |
+| `flashWrittenCells`    | `boolean`                                        | `true`           | Briefly highlights cells a paste or fill wrote.                             |
+| `enableColumnResizing` | `boolean`                                        | TanStack default | Shows resize handles. Use `columnResizeMode: "onChange"` for live resizing. |
 
-| Prop                        | Type                                      | Default        | Description                                                                                                                 |
-| --------------------------- | ----------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `table`                     | `Table<TData>`                            | required       | Instance from `useGigatable`                                                                                                |
-| `allowCellSelection`        | `boolean`                                 | `false`        | Click selection + arrow key navigation                                                                                      |
-| `allowRangeSelection`       | `boolean`                                 | `false`        | Drag + Shift+Arrow range. Requires `allowCellSelection`.                                                                    |
-| `allowQuickEdit`            | `boolean`                                 | `false`        | Alt/Option-click edit and partial-text selection.                                                                           |
-| `singleColumnCellSelection` | `boolean`                                 | `false`        | Drag + Shift+Arrow range down one column. Requires `allowCellSelection`; works when `allowRangeSelection` is false.         |
-| `allowHistory`              | `boolean`                                 | `false`        | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z. Requires `undo` + `redo`.                                                                    |
-| `allowPaste`                | `boolean`                                 | `false`        | Ctrl/Cmd+V paste (TSV). Requires `paste`.                                                                                   |
-| `pasteByColumnId`           | `boolean`                                 | `true`         | Preserve copied column IDs for internal paste.                                                                              |
-| `allowFillHandle`           | `boolean`                                 | `false`        | Drag-fill editable columns. Requires `applyFill`.                                                                           |
-| `fillDirection`             | `"vertical"`, `"horizontal"`, or `"both"` | `"vertical"`   | Allowed fill direction.                                                                                                     |
-| `allowColumnResizing`       | `boolean`                                 | `false`        | Header-border drag resizing. Requires `enableColumnResizing` in `useGigatable`.                                             |
-| `paste`                     | `Function`                                | —              | From `useGigatable`. Required when `allowPaste`.                                                                            |
-| `applyFill`                 | `Function`                                | —              | From `useGigatable`. Required when `allowFillHandle`.                                                                       |
-| `undo`                      | `() => void`                              | —              | From `useGigatable`. Required when `allowHistory`.                                                                          |
-| `redo`                      | `() => void`                              | —              | From `useGigatable`. Required when `allowHistory`.                                                                          |
-| `allColumnsEditable`        | `boolean`                                 | `false`        | Make every column editable with a default text input. Columns with `meta: { editable: true }` keep their own `renderInput`. |
-| `onPasteComplete`           | `(result: PasteResult) => void`           | —              | Called after each paste with change details.                                                                                |
-| `theme`                     | `GigatableTheme`                          | `themes.light` | Customise visual appearance.                                                                                                |
+Client sorting and filtering run as soon as `sorting` or `columnFilters` state is set; pass `manualSorting` / `manualFiltering` when the server does it. Pinning uses v9's `{ start: [...], end: [...] }` state.
 
-### `<EditableCell>`
+### Column options
 
-Renders a cell in either view mode (single-click selects; double-click,
-Alt/Option-click with `allowQuickEdit`, or Enter edits) or edit mode. Accepts
-all TanStack `CellContext<TData, TValue>` props plus:
+| Option                 | Type                                          | Description                                                                   |
+| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `editor`               | `GridEditor`                                  | Makes the column editable. Paste, fill and clear only write editable columns. |
+| `canEditCell`          | `(row) => boolean`                            | Per-row editability on top of `editor`.                                       |
+| `parseValue`           | `(text, row) => unknown`                      | Turns typed and pasted text into the stored value. `undefined` rejects it.    |
+| `createPasteParser`    | `() => (text, row) => unknown`                | Builds one parser per multi-row paste, e.g. to cache a lookup table.          |
+| `formatCopyValue`      | `(value) => string`                           | Text placed on the clipboard for a value.                                     |
+| `getClearedValue`      | `(row) => unknown`                            | Value written by Delete/cut. Default `null`.                                  |
+| `enableCellFill`       | `boolean`                                     | `false` keeps the column out of fill.                                         |
+| `formatFillPreview`    | `(value) => string`                           | Text shown in cells a fill drag is about to write.                            |
+| `getCellClassName`     | `({ value, row, rowId, columnId }) => string` | Extra classes for a cell.                                                     |
+| `opensOnNavigate`      | `boolean \| (row) => boolean`                 | With `autoEditOnNavigate`, whether arriving on this column opens its editor.  |
+| `meta.headerProps`     | `ThHTMLAttributes`                            | Extra attributes for the header cell.                                         |
+| `meta.headerClassName` | `string`                                      | Extra classes for the header cell.                                            |
 
-| Prop          | Type                                 | Description                 |
-| ------------- | ------------------------------------ | --------------------------- |
-| `renderInput` | `FC<EditableCellInputProps<TValue>>` | Your custom input component |
-
-### `EditableCellInputProps<TValue>`
-
-Props passed to your `renderInput` component:
-
-| Prop            | Description                                                        |
-| --------------- | ------------------------------------------------------------------ |
-| `value`         | Current cell value                                                 |
-| `onChange`      | Standard input change handler                                      |
-| `onBlur`        | Commits value and exits edit mode                                  |
-| `onDraftChange` | Update the typed draft without committing                          |
-| `commitValue`   | Commit a typed value and exit edit mode                            |
-| `onValueChange` | Legacy immediate string commit adapter                             |
-| `onKeyDown`     | Forward to handle Tab (save + move), Enter (save), Escape (cancel) |
-| `cancelEditing` | Discard changes and return to view mode                            |
-| `className`     | Optional className for the input element                           |
-
-### `PasteResult`
-
-Returned by `paste()` and passed to `onPasteComplete`:
+### Table APIs
 
 ```ts
-interface PasteResult {
-  changes: CellChange[];
-  totalChanges: number;
-}
+// Selection and navigation
+table.getActiveCell(); // { rowId, columnId } | null
+table.selectGridCell(rowId, columnId);
+table.extendCellSelectionTo(rowId, columnId);
+table.moveActiveCell("down", { extend: false, jump: false });
+table.requestGridFocus({ rowId, columnId }); // scroll to it and focus it
 
-interface CellChange {
-  rowIndex: number;
+// Editing
+table.startCellEditing(rowId, columnId);
+table.writeCells([{ rowId, columnId, value }], "edit"); // returns the CellChange[]
+
+// Clipboard, clearing, history
+table.copyCellSelection(); // TSV string | null
+table.pasteCellText(tsv);
+table.clearCellSelection();
+table.undoCellChanges();
+table.redoCellChanges();
+table.getCanUndoCellChanges();
+table.getCanRedoCellChanges();
+table.clearCellHistory(); // after replacing the data wholesale
+```
+
+### `<table.Grid />`
+
+Rendered inside `<table.AppTable>`.
+
+| Prop                | Type                                        | Default                        | Description                                                    |
+| ------------------- | ------------------------------------------- | ------------------------------ | -------------------------------------------------------------- |
+| `theme`             | `GigatableTheme`                            | light                          | Colours, sizes and fonts.                                      |
+| `maxHeight`         | `string`                                    | `var(--gt-table-height, 90vh)` | Height the grid scrolls within.                                |
+| `rowHeight`         | `number`                                    | theme row height               | Fixed row height in px.                                        |
+| `aria-label`        | `string`                                    | —                              | Accessible name of the grid.                                   |
+| `className`         | `string`                                    | —                              | Classes for the grid's outer element.                          |
+| `ref`               | `Ref<HTMLDivElement>`                       | —                              | The scroll container.                                          |
+| `showFooter`        | `boolean`                                   | `false`                        | Sticky footer from the columns' `footer` definitions.          |
+| `virtualizeColumns` | `boolean`                                   | `true`                         | Render only the unpinned columns in view.                      |
+| `stretchColumns`    | `boolean`                                   | `true`                         | Grow columns to fill the grid until one is sized by hand.      |
+| `rowComponent`      | `ComponentType<GigatableRowComponentProps>` | —                              | Wraps each body `<tr>`, e.g. for drag-and-drop row reordering. |
+| `getRowClassName`   | `(row) => string \| undefined`              | —                              | Extra classes per row.                                         |
+| `onClipboardError`  | `(error) => void`                           | —                              | The context menu's Paste could not read the clipboard.         |
+
+### `CellChange`
+
+What `onCellsChange` receives:
+
+```ts
+interface CellChange<TData> {
   rowId: string;
+  /** Index of the row in the `data` array the table was given. */
+  rowIndex: number;
   columnId: string;
-  columnHeader: string;
   oldValue: unknown;
   newValue: unknown;
+  row: TData;
+}
+
+interface CellChangeInfo {
+  source: "edit" | "paste" | "fill" | "clear" | "undo" | "redo";
 }
 ```
 
 ## Keyboard Shortcuts
 
-| Shortcut                 | Action                            |
-| ------------------------ | --------------------------------- |
-| Click                    | Select cell without editing       |
-| Shift+Click / Drag       | Extend range selection            |
-| Arrow keys               | Move selection                    |
-| Shift+Arrow              | Extend range                      |
-| Ctrl/Cmd+Home/End        | Jump to first/last row            |
-| Enter                    | Enter edit mode                   |
-| Double-click             | Enter edit mode                   |
-| Alt/Option-click or drag | Quick edit or partial-text edit   |
-| Tab                      | Save + move to next cell          |
-| Escape                   | Cancel edit                       |
-| Delete / Backspace       | Clear selected editable cells     |
-| Ctrl/Cmd+C               | Copy selection to clipboard (TSV) |
-| Ctrl/Cmd+V               | Paste from clipboard              |
-| Ctrl/Cmd+Z               | Undo                              |
-| Ctrl/Cmd+Shift+Z         | Redo                              |
-| Drag header border       | Resize column                     |
+| Shortcut                              | Action                                              |
+| ------------------------------------- | --------------------------------------------------- |
+| Click                                 | Select cell without editing                         |
+| Shift+Click / Drag                    | Extend range selection                              |
+| Arrow keys                            | Move selection                                      |
+| Shift+Arrow                           | Extend range                                        |
+| Ctrl/Cmd+Arrow                        | Jump to the edge                                    |
+| Home / End                            | Start / end of the row (with Ctrl/Cmd: of the grid) |
+| PageUp / PageDown                     | Move one page                                       |
+| Tab / Shift+Tab                       | Next / previous cell                                |
+| Enter, F2, Double-click               | Enter edit mode                                     |
+| Any printable key                     | Edit, starting with that character                  |
+| Alt/Option-click or drag              | Edit with the dragged part of the text selected     |
+| Alt/Option+ArrowDown                  | Open the cell's picker (overlay editor)             |
+| Escape                                | Cancel edit, then collapse the range                |
+| Ctrl/Cmd+A                            | Select everything                                   |
+| Delete / Backspace                    | Clear selected editable cells                       |
+| Ctrl/Cmd+C / X                        | Copy / cut selection to clipboard (TSV)             |
+| Ctrl/Cmd+V                            | Paste from clipboard                                |
+| Ctrl/Cmd+Z                            | Undo                                                |
+| Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y          | Redo                                                |
+| Right-click                           | Copy / Paste menu                                   |
+| Drag the square at the range's corner | Fill                                                |
+| Drag header border                    | Resize column                                       |
+| Double-click header border            | Reset column width                                  |
 
-Clearing requires no feature prop: with cell selection enabled, editable cells
-clear to `null` (or `meta.getClearedValue`) and range clearing is one undo step.
-For custom bodies, compose `Gigatable.Table/Header/Body/Footer/Cell` and use
-`useGigatableContext` to register a custom virtualizer.
-| Double-click header border | Reset column width |
+Paste needs `enableCellPaste`, clearing needs `enableCellClear`, and the fill
+handle needs a `cellFillMode` other than `"none"`. Editable cells clear to
+`null`, or to the column's `getClearedValue(row)`.
 
 ## Column Resizing
 
-Column resizing is opt-in at both the TanStack state layer and the Gigatable render layer:
+Column resizing is a table option:
 
 ```tsx
-const { table } = useGigatable({
+const table = useGigatable({
   columns,
   data,
+  getRowId,
   enableColumnResizing: true,
   columnResizeMode: "onChange",
 });
-
-<Gigatable table={table} allowColumnResizing />;
 ```
 
-Persist widths by controlling TanStack sizing state:
+Persist widths by restoring them through `initialState` and saving them from the sizing atom:
 
 ```tsx
-const [columnSizing, setColumnSizing] = useState({});
+import { useEffect } from "react";
+import { useSelector } from "@tanstack/react-store";
+import type { GigatableTable } from "./gigatable";
 
-const { table } = useGigatable({
-  columns,
-  data,
-  enableColumnResizing: true,
-  columnResizeMode: "onChange",
-  state: { columnSizing },
-  onColumnSizingChange: setColumnSizing,
-});
+function PersistColumnSizing({ table }: { table: GigatableTable<MyRow> }) {
+  const columnSizing = useSelector(table.atoms.columnSizing);
+  useEffect(() => {
+    window.localStorage.setItem("column-sizing", JSON.stringify(columnSizing));
+  }, [columnSizing]);
+  return null;
+}
 ```
+
+Pass the stored widths back as `initialState: { columnSizing }`.
 
 ## Theming
 
-Three built-in presets are available. Pass one as the `theme` prop, or spread and override individual fields.
+Four built-in presets are available: `themes.light`, `themes.dark`, `themes.minimal` and `themes.giga`. Pass one as the `theme` prop, or spread and override individual fields.
 
 ```tsx
-import { themes, Gigatable } from "./gigatable";
+import { themes } from "./gigatable";
 
 // Use a preset
-<Gigatable theme={themes.dark} ... />
+<table.Grid theme={themes.dark} />
 
 // Customize on top of a preset
-<Gigatable theme={{ ...themes.dark, header: { background: "var(--brand)" } }} ... />
+<table.Grid theme={{ ...themes.dark, header: { background: "var(--brand)" } }} />
 
 // Partial custom theme — unset fields fall back to themes.light
-<Gigatable theme={{ row: { height: 36 }, selection: { outline: "orange" } }} ... />
+<table.Grid theme={{ row: { height: 36 }, selection: { outline: "orange" } }} />
 ```
 
 The `GigatableTheme` interface groups fields by visual area:
@@ -342,7 +418,7 @@ const myTheme: GigatableTheme = {
 };
 ```
 
-All values accept strings (including CSS variable references like `"var(--primary)"`) or numbers (treated as `px`).
+All values accept strings (including CSS variable references like `"var(--primary)"`) or numbers (treated as `px`). A theme resolves to `--gt-*` CSS variables on the grid, so plain CSS can override any of them.
 
 ## Known Limitations
 
@@ -350,7 +426,7 @@ All values accept strings (including CSS variable references like `"var(--primar
 - **TypeScript only** — JavaScript projects are not supported.
 - **No formula or workbook engine** — Gigatable is a data grid, not a spreadsheet runtime.
 - **Paste format: TSV** — compatible with Excel and Google Sheets. JSON or CSV paste is not supported.
-- **React 19+** — older React versions are untested.
+- **React 19.2+ and TanStack Table v9** — older versions are not supported.
 
 ## Sponsors
 

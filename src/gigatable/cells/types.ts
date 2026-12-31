@@ -20,6 +20,17 @@ export interface CellOption<TValue extends string> {
   disabled?: boolean;
 }
 
+/** An accessible name: fixed, or derived from the edited row (e.g. `Status for ${row.id}`). */
+export type CellLabel<TData> = string | ((row: TData) => string);
+
+/** Resolves a {@link CellLabel} for a row. */
+export function resolveCellLabel<TData>(
+  label: CellLabel<TData>,
+  row: TData,
+): string {
+  return typeof label === "function" ? label(row) : label;
+}
+
 /** Typed draft bindings supplied to popover and dialog editor renderers. */
 export interface OverlayCellEditorProps<TValue> {
   /** Current draft value. */

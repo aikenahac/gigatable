@@ -1,5 +1,5 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,7 +9,8 @@ import {
   type CSSProperties,
 } from "react";
 import { columns } from "../columns";
-import { Gigatable, themes, useGigatable } from "../gigatable";
+import { applyCellChanges, themes, useGigatable } from "../gigatable";
+import type { CellChange, GigatableColumnDef } from "../gigatable";
 import { strains, type Strain } from "../strains";
 
 export const REGISTRY_SIZE_OPTIONS = [
@@ -82,13 +83,12 @@ function LiveFpsMetric() {
   );
 }
 
-const registryColumns: Array<ColumnDef<Strain>> = [
+const registryColumns: Array<GigatableColumnDef<Strain>> = [
   {
     id: "registryId",
     accessorFn: (_row, index) => `BIO-${String(index + 1).padStart(6, "0")}`,
     header: "Registry ID",
     size: 130,
-    cell: (cell) => cell.getValue(),
   },
   ...columns.slice(1),
 ];
@@ -105,34 +105,46 @@ export function BiobankRegistryDemo() {
     readyMs: null,
   });
   const [isTransitionPending, beginTransition] = useTransition();
-  const containerRef = useRef<HTMLDivElement>(null);
   const measurementRef = useRef({
     startedAt: 0,
     commitStartedAt: 0,
     preparationMs: 0,
+    // A dataset load is being timed. Edits change `data` too, and must not be reported as a load.
+    isPending: true,
   });
 
-  const {
-    table,
-    paste,
-    applyFill,
-    applyHorizontalFill,
-    undo,
-    redo,
-    canUndo,
-    canRedo,
-  } = useGigatable({
-    columns: registryColumns,
-    data,
-    getRowId: (_row, index) => getRegistryRowId(index),
-    enableColumnResizing: true,
-    columnResizeMode: "onChange",
-    history: true,
-  });
+  const handleCellsChange = useCallback(
+    (changes: Array<CellChange<Strain>>) =>
+      setData((rows) => applyCellChanges(rows, changes)),
+    [],
+  );
+
+  // Only the undo/redo buttons read table state here; selection never re-renders this component.
+  const table = useGigatable(
+    {
+      columns: registryColumns,
+      data,
+      getRowId: (_row, index) => getRegistryRowId(index),
+      onCellsChange: handleCellsChange,
+      enableColumnResizing: true,
+      columnResizeMode: "onChange",
+      enableCellPaste: true,
+      enableCellClear: true,
+      cellFillMode: "both",
+    },
+    (state) => ({
+      canUndo: state.gridHistory.past.length > 0,
+      canRedo: state.gridHistory.future.length > 0,
+    }),
+  );
+  const { canUndo, canRedo } = table.state;
 
   useLayoutEffect(() => {
     const commitAt = performance.now();
     const measurement = measurementRef.current;
+    if (!measurement.isPending) {
+      return;
+    }
     if (!measurement.startedAt) {
       measurement.startedAt = commitAt;
       measurement.commitStartedAt = commitAt;
@@ -141,6 +153,7 @@ export function BiobankRegistryDemo() {
     let secondFrame = 0;
     const firstFrame = requestAnimationFrame(() => {
       secondFrame = requestAnimationFrame(() => {
+        measurement.isPending = false;
         setMetrics({
           preparationMs: measurement.preparationMs,
           commitMs,
@@ -162,6 +175,7 @@ export function BiobankRegistryDemo() {
       startedAt,
       commitStartedAt: performance.now(),
       preparationMs,
+      isPending: true,
     };
     setSelectedSize(nextSize);
     setMetrics({
@@ -219,10 +233,18 @@ export function BiobankRegistryDemo() {
           <span>300 biological attributes</span>
         </p>
         <div className="demo-history-actions">
-          <button type="button" onClick={undo} disabled={!canUndo}>
+          <button
+            type="button"
+            onClick={table.undoCellChanges}
+            disabled={!canUndo}
+          >
             Undo
           </button>
-          <button type="button" onClick={redo} disabled={!canRedo}>
+          <button
+            type="button"
+            onClick={table.redoCellChanges}
+            disabled={!canRedo}
+          >
             Redo
           </button>
         </div>
@@ -251,24 +273,9 @@ export function BiobankRegistryDemo() {
         className="demo-table-shell"
         style={{ "--gt-table-height": "58vh" } as CSSProperties}
       >
-        <Gigatable
-          containerRef={containerRef}
-          theme={themes.light}
-          table={table}
-          allowCellSelection
-          allowRangeSelection
-          allowQuickEdit
-          allowHistory
-          allowPaste
-          allowFillHandle
-          fillDirection="both"
-          allowColumnResizing
-          paste={paste}
-          applyFill={applyFill}
-          applyHorizontalFill={applyHorizontalFill}
-          undo={undo}
-          redo={redo}
-        />
+        <table.AppTable>
+          <table.Grid aria-label="Biobank registry" theme={themes.light} />
+        </table.AppTable>
       </div>
     </div>
   );

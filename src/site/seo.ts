@@ -213,7 +213,7 @@ export function getJsonLdForRoute(
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Web",
         softwareRequirements:
-          "React 19+, TypeScript, Tailwind CSS v4, and a modern browser",
+          "React 19.2+, TypeScript, Tailwind CSS v4, and a modern browser",
         downloadUrl: "https://www.npmjs.com/package/gigatable",
         softwareVersion: packageMetadata.version,
         license: "https://github.com/aikenahac/gigatable/blob/master/LICENSE",
@@ -245,7 +245,7 @@ export function getJsonLdForRoute(
         url: "https://github.com/aikenahac/gigatable",
         codeRepository: "https://github.com/aikenahac/gigatable",
         programmingLanguage: "TypeScript",
-        runtimePlatform: "React 19",
+        runtimePlatform: "React 19.2",
         version: packageMetadata.version,
         license: "https://github.com/aikenahac/gigatable/blob/master/LICENSE",
         isAccessibleForFree: true,

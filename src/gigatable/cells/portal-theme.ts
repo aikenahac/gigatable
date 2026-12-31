@@ -9,6 +9,7 @@ const portalThemeVariables = [
   "--gt-cell-font-size",
   "--gt-cell-font-weight",
   "--gt-selection-outline",
+  "--gt-range-bg",
 ] as const;
 
 export type CellPortalStyle = React.CSSProperties &
@@ -17,10 +18,9 @@ export type CellPortalStyle = React.CSSProperties &
 /** Copies inherited Gigatable theme variables onto a body-level editor portal. */
 export function readCellPortalStyle(element: Element): CellPortalStyle {
   const computed = getComputedStyle(element);
-  return Object.fromEntries(
-    portalThemeVariables.map((variable) => [
-      variable,
-      computed.getPropertyValue(variable),
-    ]),
-  ) as unknown as CellPortalStyle;
+  const style: Record<string, string> = {};
+  for (const variable of portalThemeVariables) {
+    style[variable] = computed.getPropertyValue(variable);
+  }
+  return style as unknown as CellPortalStyle;
 }

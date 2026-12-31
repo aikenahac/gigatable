@@ -1,84 +1,143 @@
 ---
 title: "History & Clearing"
-description: "Track edits, paste, fill and range clearing as undoable history entries and customize cleared values by column."
-summary: "Enable undo/redo and customize Delete or Backspace values."
+description: "Undo and redo edits, paste, fill and clearing with gridHistoryLimit and the table's history APIs, and customize cleared values by column."
+summary: "Use undo/redo and customize Delete or Backspace values."
 seoTitle: "Undo, Redo and Cell Clearing | Gigatable"
-seoDescription: "Track edits, paste, fill and range clearing as undoable history entries and customize cleared values by column."
+seoDescription: "Undo and redo edits, paste, fill and clearing with gridHistoryLimit and the table's history APIs, and customize cleared values by column."
 section: "guides"
 sectionTitle: "Guides"
-keywords: ["history","undo","redo","clear","delete","backspace"]
+keywords:
+  [
+    "history",
+    "undo",
+    "redo",
+    "clear",
+    "delete",
+    "backspace",
+    "gridHistoryLimit",
+  ]
 audience: "consumer"
 ---
 
 # History & Clearing
 
-History tracks table mutations from editing, paste, fill, and range clearing.
+History records every write made through the grid: edits, paste, fill, and clearing. One edit, paste, fill or clear is one undo step.
 
-## Enable Undo and Redo
+## Undo and Redo
 
-History has a state layer and a keyboard layer. Enable both.
+History is on by default with a depth of 30 steps. Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes.
 
 ```tsx
-const { table, undo, redo, canUndo, canRedo } = useGigatable({
+const table = useGigatable({
   columns,
   data,
-  history: true,
-  maxHistorySize: 50,
+  getRowId,
+  onCellsChange,
+  gridHistoryLimit: 50,
 });
-
-<Gigatable
-  table={table}
-  allowCellSelection
-  allowHistory
-  undo={undo}
-  redo={redo}
-/>;
 ```
 
-Ctrl/Cmd+Z calls `undo`. Ctrl/Cmd+Shift+Z calls `redo`.
+`gridHistoryLimit: 0` turns undo and redo off, including the shortcuts.
 
-## History Controls
+Undo and redo do not restore a snapshot. They replay the recorded changes through `onCellsChange` with `info.source` set to `"undo"` or `"redo"`, so the same handler that applies and saves an edit applies and saves its undo.
+
+## Undo and Redo Buttons
+
+The component that calls `useGigatable` does not re-render on table state changes unless you pass a `selector`. Select the two flags a toolbar needs; they are exposed as `table.state`:
 
 ```tsx
-const {
-  clear, // Drop past and future entries while retaining current data.
-  reset, // Replace current data and reset both stacks.
-  canUndo,
-  canRedo,
-} = useGigatable(options);
+const table = useGigatable(
+  { columns, data, getRowId, onCellsChange },
+  (state) => ({
+    canUndo: state.gridHistory.past.length > 0,
+    canRedo: state.gridHistory.future.length > 0,
+  }),
+);
+
+return (
+  <>
+    <button
+      type="button"
+      disabled={!table.state.canUndo}
+      onClick={() => table.undoCellChanges()}
+    >
+      Undo
+    </button>
+    <button
+      type="button"
+      disabled={!table.state.canRedo}
+      onClick={() => table.redoCellChanges()}
+    >
+      Redo
+    </button>
+    <table.AppTable>
+      <table.Grid aria-label="Rows" />
+    </table.AppTable>
+  </>
+);
 ```
 
-`maxHistorySize` defaults to `20`.
+## History APIs
+
+| API                             | Purpose                                        |
+| ------------------------------- | ---------------------------------------------- |
+| `table.undoCellChanges()`       | Undo the last step                             |
+| `table.redoCellChanges()`       | Redo the last undone step                      |
+| `table.getCanUndoCellChanges()` | Whether there is a step to undo (not reactive) |
+| `table.getCanRedoCellChanges()` | Whether there is a step to redo (not reactive) |
+| `table.clearCellHistory()`      | Forget every undo and redo step                |
+
+The getters read the current value, for event handlers. For rendering, use the `selector` as above.
+
+## History and Your Data
+
+History stores change batches (row ids, column ids and values), not copies of the data. That has three consequences:
+
+- Passing a new `data` array, for example after a refetch, keeps the history.
+- A step is replayed only onto cells that still hold the value it starts from. A step whose rows are gone, or whose cells were changed outside the grid since, is dropped instead of overwriting newer data.
+- Only writes made through the grid are recorded. Changes you make to `data` directly are not undoable.
+
+After replacing the data with a different dataset, clear the history so undo cannot reach into the old one:
+
+```tsx
+const load = (rows: Row[]) => {
+  setData(rows);
+  table.clearCellHistory();
+};
+```
 
 ## Clear Selected Cells
 
-Delete or Backspace clears editable selected cells whenever `allowCellSelection` is enabled. A multi-cell clear is one undo entry.
+With `enableCellClear: true`, Delete or Backspace clears the editable cells in the selection, and cut (Ctrl/Cmd+X) clears after copying. A multi-cell clear is one batch with `info.source === "clear"` and one undo step.
 
 The default cleared value is `null`. Override it per column:
 
 ```tsx
-meta: {
-  editable: true,
+{
+  accessorKey: "note",
+  header: "Note",
+  editor: textEditor(),
   getClearedValue: () => "",
 }
 ```
 
-The resolver receives the target TanStack cell, so defaults can depend on row or column context.
+The resolver receives the row, so the value can depend on other fields.
 
 ## Programmatic Clearing
 
-`clearCells` accepts data row indices and column IDs.
+`table.clearCellSelection()` clears the active range, as Delete does, and returns the changes. Like the key, it does nothing unless `enableCellClear` is set. To clear specific cells, write them:
 
 ```tsx
-clearCells([
-  { rowIndex: 0, columnId: "name" },
-  { rowIndex: 0, columnId: "score" },
-]);
+table.writeCells(
+  [
+    { rowId: "row-1", columnId: "name", value: "" },
+    { rowId: "row-1", columnId: "score", value: null },
+  ],
+  "clear",
+);
 ```
 
-## Synchronizing New Data
-
-Passing a new `data` array reference replaces the internal data. When history is enabled, Gigatable resets history to that new baseline to prevent undoing into a previous dataset.
+`writeCells` drops writes to cells that cannot be edited and writes that would not change the value, records the rest for undo, and hands them to `onCellsChange` with the source you pass.
 
 > [!NOTE]
-> `clear` refers to the history stack. Use `clearCells` to change cell values.
+> `clearCellHistory` forgets undo steps and leaves the data alone. `clearCellSelection` changes cell values.

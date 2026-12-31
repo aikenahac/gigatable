@@ -1,22 +1,34 @@
 ---
 title: "Optional Cells"
-description: "Install and customize Gigatable's dependency-free SelectCell, DateCell, NumberCell, BadgeCell, ProgressCell, PopoverCell and DialogCell source."
-summary: "Install and adapt selectors, dates, numbers, overlays, badges, and progress cells."
-seoTitle: "Optional React Data Grid Cell Components | Gigatable"
-seoDescription: "Install and customize Gigatable's dependency-free SelectCell, DateCell, NumberCell, BadgeCell, ProgressCell, PopoverCell and DialogCell source."
+description: "Install and customize Gigatable's dependency-free cells kit: selectEditor, dateEditor, numberCellEditor, popoverEditor, dialogEditor, BadgeCell, ProgressCell and CellTrigger."
+summary: "Install and adapt select, date, number, popover and dialog editors plus badge and progress displays."
+seoTitle: "Optional React Data Grid Cell Editors | Gigatable"
+seoDescription: "Install and customize Gigatable's dependency-free cells kit: selectEditor, dateEditor, numberCellEditor, popoverEditor, dialogEditor, BadgeCell, ProgressCell and CellTrigger."
 section: "customization"
 sectionTitle: "Customization"
-keywords: ["cells","select","datepicker","number","badge","progress","popover","dialog"]
+keywords:
+  [
+    "cells",
+    "select",
+    "datepicker",
+    "number",
+    "badge",
+    "progress",
+    "popover",
+    "dialog",
+    "editors",
+  ]
 audience: "consumer"
 ---
 
 # Optional Cells
 
-Gigatable core owns grid interaction and virtualization, not product-specific
-cell UI. The optional cell pack gives you dependency-free, editable React
-source for common selectors, dates, numbers, overlays, badges, and progress
-displays. It is a starting point that lives in your application—not a runtime
-component library or a requirement for using Gigatable.
+Gigatable core owns grid interaction and virtualization and ships text and
+number editors. It does not choose product-specific selectors, date pickers,
+sliders, badges, popovers or dialogs. The optional cells kit gives you
+dependency-free, editable React source for those. It is a starting point that
+lives in your application, not a runtime component library or a requirement
+for using Gigatable.
 
 ## Install the Source Pack
 
@@ -31,243 +43,362 @@ yarn dlx gigatable add cells
 bunx gigatable add cells
 ```
 
-The command finds your existing Gigatable root, confirms before overwriting,
-and copies the components into its `cells/` directory. It installs no packages.
-Import the components from that local directory:
+The command asks where Gigatable is installed (default `src/gigatable`),
+confirms before overwriting an existing `cells/` directory, and copies the
+source into it. It installs no packages. It refuses a 1.x installation; run
+`npx gigatable init` first and see
+[Migrating from v1](/docs/migrating-from-v1/).
+
+Import from that local directory:
 
 ```tsx
 import {
   BadgeCell,
-  DateCell,
-  DialogCell,
-  NumberCell,
-  PopoverCell,
+  CellTrigger,
+  dateEditor,
+  dialogEditor,
+  numberCellEditor,
+  parseIsoDateValue,
+  parseNumberCellValue,
+  parseSelectValue,
+  popoverEditor,
   ProgressCell,
-  SelectCell,
+  selectEditor,
   type CellOption,
   type CellTone,
 } from "./gigatable/cells";
 ```
 
-`gigatable init` intentionally does not include this folder. Run the add command
-only when the application needs the optional source.
+`gigatable init` intentionally does not include this folder. Run the add
+command only when the application needs it.
+
+## What Is in the Kit
+
+| Kind     | Exports                                                                           |
+| -------- | --------------------------------------------------------------------------------- |
+| Editors  | `selectEditor`, `dateEditor`, `numberCellEditor`, `popoverEditor`, `dialogEditor` |
+| Displays | `BadgeCell`, `ProgressCell`, `CellTrigger`                                        |
+| Parsers  | `parseSelectValue`, `parseIsoDateValue`, `parseNumberCellValue`                   |
+| Helpers  | `useCellOverlay`, `cellToneColors`, `resolveCellLabel`                            |
+
+Every editor factory returns a `GridEditor` for the column's `editor` option.
+The displays are plain components for the column's `cell` renderer. The
+parsers are column `parseValue` functions, so pasted text follows the same
+rules as the editor.
 
 ## Interaction Contract
 
-All editable cells follow Gigatable's standard activation model:
+The editors follow the grid's standard activation:
 
-- Single-click selects the cell.
-- Double-click, Alt/Option-click, or Enter activates its editor.
-- Controls inside an active editor use normal single-click interaction.
-- Escape cancels. Select and date choices commit when chosen.
-- Popovers and dialogs expose explicit Save and Cancel actions.
-- Focus returns to the originating cell after an overlay closes.
+- A single click selects the cell.
+- Enter, F2, double-click and Alt/Option+click open the editor.
+- Alt/Option+ArrowDown opens the overlay editors (select, date, popover, dialog).
+- Typing opens `selectEditor` on the first matching option and starts
+  `numberCellEditor`'s number field with the typed character.
+- Escape cancels. Tab leaves `selectEditor` and `dateEditor` for the next cell
+  without saving; inside popovers and dialogs it moves between fields.
 
-Every editable column still needs `meta: { editable: true }`. Display-only
-`BadgeCell` and `ProgressCell` do not mutate data by themselves; compose them as
-the view renderer of `SelectCell` or `NumberCell` when the underlying value is
-editable.
-
-## Components
-
-| Component      | Purpose                                                                  |
-| -------------- | ------------------------------------------------------------------------ |
-| `SelectCell`   | Keyboard-first listbox for string unions and constrained values          |
-| `DateCell`     | Calendar editor for ISO `YYYY-MM-DD` values with optional bounds         |
-| `NumberCell`   | Typed number input or range slider with min, max, step, tone, and suffix |
-| `BadgeCell`    | Memoized semantic label for status, priority, category, or channel views |
-| `ProgressCell` | Memoized accessible progress display with a semantic tone                |
-| `PopoverCell`  | Compact application-owned editor with optional contextual details        |
-| `DialogCell`   | Modal editor for long-form or multi-field content                        |
-
-Shared types include `CellOption<TValue>`, `CellTone`, and
-`OverlayCellEditorProps<TValue>`. Available tones are `neutral`, `info`,
-`success`, `warning`, and `danger`.
+Create editors and option arrays at module scope so column definitions keep a
+stable identity.
 
 ## Selectors With Badge Views
 
-Keep the option array stable and use the same rich renderer in view and edit
-modes:
+`selectEditor` is a keyboard-first listbox: arrow keys, Home, End, typeahead,
+Enter or Space to pick, Escape to cancel. Pair it with `BadgeCell` for the
+display and `parseSelectValue` so paste only accepts known options.
 
 ```tsx
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
-import { BadgeCell, SelectCell, type CellOption } from "./gigatable/cells";
+import { type GigatableColumnDef } from "./gigatable";
+import {
+  BadgeCell,
+  parseSelectValue,
+  selectEditor,
+  type CellOption,
+  type CellTone,
+} from "./gigatable/cells";
 
-type Ticket = {
-  id: string;
-  priority: "normal" | "high" | "urgent";
+type TicketStatus = "new" | "investigating" | "waiting" | "resolved";
+type Ticket = { id: string; status: TicketStatus };
+
+const statusOptions: ReadonlyArray<CellOption<TicketStatus>> = [
+  { value: "new", label: "New" },
+  { value: "investigating", label: "Investigating" },
+  { value: "waiting", label: "Waiting" },
+  { value: "resolved", label: "Resolved" },
+];
+
+const statusTone: Record<TicketStatus, CellTone> = {
+  new: "info",
+  investigating: "warning",
+  waiting: "neutral",
+  resolved: "success",
 };
 
-const priorityOptions: ReadonlyArray<CellOption<Ticket["priority"]>> = [
-  { value: "normal", label: "Normal" },
-  { value: "high", label: "High" },
-  { value: "urgent", label: "Urgent" },
-];
+const renderStatus = (value: TicketStatus) => (
+  <BadgeCell
+    label={
+      statusOptions.find((option) => option.value === value)?.label ?? value
+    }
+    tone={statusTone[value]}
+  />
+);
 
-const columns: Array<ColumnDef<Ticket>> = [
-  {
-    accessorKey: "priority",
-    header: "Priority",
-    cell: (cell) => (
-      <SelectCell
-        {...(cell as CellContext<Ticket, Ticket["priority"]>)}
-        options={priorityOptions}
-        ariaLabel={`Priority for ${cell.row.original.id}`}
-        renderOption={(option, value) => (
-          <BadgeCell
-            label={option?.label ?? value}
-            tone={value === "urgent" ? "danger" : "info"}
-          />
-        )}
-      />
-    ),
-    meta: {
-      editable: true,
-      getClearedValue: () => "normal",
-      parsePastedValue: (input, cell) => {
-        const match = priorityOptions.find(
-          (option) =>
-            option.value.toLowerCase() === input.trim().toLowerCase() ||
-            option.label.toLowerCase() === input.trim().toLowerCase(),
-        );
-        return match?.value ?? cell.getValue<Ticket["priority"]>();
-      },
-    },
-  },
-];
+const statusColumn: GigatableColumnDef<Ticket> = {
+  accessorKey: "status",
+  header: "Status",
+  size: 125,
+  cell: ({ row }) => renderStatus(row.original.status),
+  editor: selectEditor<Ticket, TicketStatus>({
+    options: statusOptions,
+    ariaLabel: (row) => `Status for ${row.id}`,
+    renderOption: (_option, value) => renderStatus(value),
+  }),
+  parseValue: parseSelectValue(statusOptions),
+  getClearedValue: () => "new",
+};
 ```
 
-`SelectCell` supports Arrow Up/Down, Home, End, typeahead, Enter, Space, Escape,
-and Tab. `renderOption` receives the matched option and stored value, and is used
-for both the selected cell and listbox options.
+`parseSelectValue(options)` matches a value or a label case-insensitively,
+ignores disabled options, and rejects anything else. Set `getClearedValue`
+when `null` is not a valid value for the column.
 
 ## Dates
 
-`DateCell` stores strings in ISO date form. `min` and `max` use the same format;
-`formatValue` can localize the view without changing stored data.
+`dateEditor` is a calendar for ISO `YYYY-MM-DD` strings. Arrow keys move by
+day and week, PageUp and PageDown by month, Home and End within the week, and
+Enter or Space picks the day. A paste while the calendar is open goes into the
+grid.
 
 ```tsx
-cell: (cell) => (
-  <DateCell
-    {...(cell as CellContext<Ticket, string>)}
-    ariaLabel={`SLA date for ${cell.row.original.id}`}
-    min="2026-01-01"
-    max="2026-12-31"
-    formatValue={(value) => new Date(`${value}T12:00:00`).toLocaleDateString()}
-  />
-),
-meta: {
-  editable: true,
-  parsePastedValue: (input, cell) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(input) ? input : cell.getValue<string>(),
-},
+{
+  accessorKey: "dueDate",
+  header: "Due",
+  size: 135,
+  editor: dateEditor<Ticket>({
+    ariaLabel: (row) => `Due date for ${row.id}`,
+    min: "2026-01-01",
+    max: "2027-12-31",
+  }),
+  parseValue: parseIsoDateValue,
+  getClearedValue: () => "",
+}
 ```
 
-The calendar supports Arrow keys, Home/End, Page Up/Page Down, Enter, and Escape.
-It is not a native date input and does not depend on shadcn/ui or its colors.
+`parseIsoDateValue` accepts a real ISO date, turns blank text into `null`, and
+rejects anything else. It does not apply `min` and `max`; wrap it when pasted
+dates must respect the same bounds.
 
 ## Numbers and Progress
 
-Use `variant="number"` for direct numeric entry or `variant="range"` for a
-slider paired with a visible numeric input. Values remain numbers throughout the
-editing lifecycle.
+`numberCellEditor` is an inline editor that keeps values as numbers and clamps
+them to `min` and `max`. `variant: "range"` pairs a slider with the number
+field. `ProgressCell` is a matching read-only display.
 
 ```tsx
-cell: (cell) => (
-  <NumberCell
-    {...(cell as CellContext<Ticket, number>)}
-    ariaLabel={`Resolution for ${cell.row.original.id}`}
-    min={0}
-    max={100}
-    step={1}
-    variant="range"
-    suffix="%"
-    tone={(value) => (value === 100 ? "success" : "info")}
-    renderValue={(value) => (
-      <ProgressCell
-        value={value}
-        label={`Resolution progress for ${cell.row.original.id}`}
-        tone={value === 100 ? "success" : "info"}
-      />
-    )}
-  />
-),
-meta: { editable: true },
+{
+  accessorKey: "progress",
+  header: "Resolution",
+  size: 175,
+  cell: ({ row }) => (
+    <ProgressCell
+      value={row.original.progress}
+      label={`Resolution progress for ${row.original.id}`}
+      tone={row.original.progress === 100 ? "success" : "info"}
+    />
+  ),
+  editor: numberCellEditor<Ticket>({
+    ariaLabel: (row) => `Resolution progress for ${row.id}`,
+    min: 0,
+    max: 100,
+    step: 1,
+    variant: "range",
+    suffix: "%",
+    tone: (value) => (value === 100 ? "success" : "info"),
+  }),
+  parseValue: parseNumberCellValue(0, 100),
+  getClearedValue: () => 0,
+}
 ```
 
-Invalid or empty numeric drafts cancel instead of replacing the stored value.
-Committed values clamp to `min` and `max`. Add `meta.parsePastedValue` when
-clipboard strings must become numbers.
+`parseNumberCellValue(min?, max?)` clamps to the bounds, accepts a decimal
+comma, turns blank text into `null`, and rejects text that is not a number.
+With `variant: "range"` typing on the selected cell does not start the editor;
+open it with Enter, F2 or a double-click.
 
 ## Popovers and Dialogs
 
-`PopoverCell` and `DialogCell` accept an application-owned `renderEditor`:
+`popoverEditor` and `dialogEditor` wrap a form you supply. Both keep a draft:
+`renderEditor` receives `{ value, onChange }`, and nothing reaches the grid
+until Save. Escape, Cancel, or a press outside the popover or on the dialog
+backdrop discards the draft. `CellTrigger` is the display that reads as
+something to open; it is not a control, the grid opens the editor.
 
 ```tsx
-<PopoverCell
-  {...cell}
-  trigger={(value) => value}
-  ariaLabel="Assigned agent"
-  renderEditor={({ value, onChange }) => (
-    <select value={value} onChange={(event) => onChange(event.target.value)}>
-      {agents.map((agent) => (
-        <option key={agent} value={agent}>
-          {agent}
-        </option>
-      ))}
-    </select>
-  )}
-  details={(value) => <p>{teamFor(value)}</p>}
-/>
+{
+  accessorKey: "customer",
+  header: "Customer",
+  size: 165,
+  cell: ({ row }) => <CellTrigger>{row.original.customer}</CellTrigger>,
+  editor: popoverEditor<Ticket, string>({
+    ariaLabel: (row) => `Customer for ${row.id}`,
+    renderEditor: ({ value, onChange }) => (
+      <input
+        aria-label="Customer"
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+    ),
+    details: (value) => <p>Editing {value}</p>,
+  }),
+}
 ```
 
-Use a popover for a focused choice plus nearby context. Use `DialogCell` when the
-editor needs long-form text, multiple controls, a title, and supporting copy.
-Both keep a typed draft until Save, create one history entry on commit, cancel on
-Escape or dismissal, isolate portal events from grid selection, and mount global
-listeners only while open.
+```tsx
+{
+  accessorKey: "summary",
+  header: "Conversation",
+  size: 130,
+  cell: () => <CellTrigger variant="button">Edit ticket</CellTrigger>,
+  editor: dialogEditor<Ticket, string>({
+    title: (_value, row) => `Ticket ${row.id}`,
+    description: "Internal summary of the conversation.",
+    renderEditor: ({ value, onChange }) => (
+      <textarea
+        autoFocus
+        rows={8}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+    ),
+  }),
+  enableCellFill: false,
+  getClearedValue: () => "",
+}
+```
 
-## Component Props
+`dialogEditor` uses the native `<dialog>` element as a modal. Both editors
+focus the first `input`, `select`, `textarea` or `button` in their panel.
 
-### `SelectCell`
+## Options Reference
 
-Requires `options` and `ariaLabel`. Optional `placeholder` supplies unmatched or
-empty copy, and `renderOption` customizes both view and listbox rendering.
+### `selectEditor<TData, TValue extends string>(options)`
 
-### `DateCell`
+| Option         | Type                                                                    | Purpose                                        |
+| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| `options`      | `ReadonlyArray<CellOption<TValue>>`                                     | Selectable values. Required                    |
+| `ariaLabel`    | `string \| ((row: TData) => string)`                                    | Accessible name of the list. Required          |
+| `placeholder`  | `string`                                                                | Text for an empty list. Default `"No options"` |
+| `renderOption` | `(option: CellOption<TValue> \| undefined, value: TValue) => ReactNode` | Rich option rendering                          |
 
-Requires `ariaLabel`. Optional `min`, `max`, and `formatValue` constrain and
-format ISO date strings.
+`CellOption<TValue>` is `{ value: TValue; label: string; disabled?: boolean }`.
 
-### `NumberCell`
+### `dateEditor<TData>(options)`
 
-Requires `ariaLabel`. Optional `min`, `max`, `step`, `variant`, `tone`, `suffix`,
-and `renderValue` configure typed number editing and display.
+| Option      | Type                                 | Purpose                                   |
+| ----------- | ------------------------------------ | ----------------------------------------- |
+| `ariaLabel` | `string \| ((row: TData) => string)` | Accessible name of the calendar. Required |
+| `min`       | `string`                             | Earliest allowed `YYYY-MM-DD`             |
+| `max`       | `string`                             | Latest allowed `YYYY-MM-DD`               |
 
-### `BadgeCell` and `ProgressCell`
+### `numberCellEditor<TData>(options)`
 
-`BadgeCell` accepts `label`, `tone`, and `className`. `ProgressCell` accepts
-`value`, `label`, optional `max`, `tone`, `formatValue`, and `className`.
+| Option      | Type                                        | Default    | Purpose                            |
+| ----------- | ------------------------------------------- | ---------- | ---------------------------------- |
+| `ariaLabel` | `string \| ((row: TData) => string)`        | required   | Accessible name of the input       |
+| `min`       | `number`                                    | —          | Lowest committed value             |
+| `max`       | `number`                                    | —          | Highest committed value            |
+| `step`      | `number`                                    | `1`        | Increment                          |
+| `variant`   | `"number" \| "range"`                       | `"number"` | Number input, or slider plus input |
+| `tone`      | `CellTone \| ((value: number) => CellTone)` | `"info"`   | Slider colour                      |
+| `suffix`    | `string`                                    | —          | Text shown beside the value        |
 
-### `PopoverCell` and `DialogCell`
+### `popoverEditor<TData, TValue>(options)`
 
-Both accept `trigger` and `renderEditor`. A popover also requires `ariaLabel` and
-supports `details` and panel classes. A dialog requires `title` and supports
-`description`, `ariaLabel`, and trigger classes.
+| Option             | Type                                                                         | Purpose                                  |
+| ------------------ | ---------------------------------------------------------------------------- | ---------------------------------------- |
+| `ariaLabel`        | `string \| ((row: TData) => string)`                                         | Accessible name of the popover. Required |
+| `renderEditor`     | `(props: { value: TValue; onChange: (value: TValue) => void }) => ReactNode` | The form. Required                       |
+| `details`          | `ReactNode \| ((value: TValue, row: TData) => ReactNode)`                    | Content below the form                   |
+| `contentClassName` | `string`                                                                     | Extra panel classes                      |
+
+### `dialogEditor<TData, TValue>(options)`
+
+| Option         | Type                                                                         | Purpose                  |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------ |
+| `title`        | `string \| ((value: TValue, row: TData) => string)`                          | Dialog heading. Required |
+| `description`  | `string \| ((value: TValue, row: TData) => string)`                          | Supporting copy          |
+| `renderEditor` | `(props: { value: TValue; onChange: (value: TValue) => void }) => ReactNode` | The form. Required       |
+
+### Displays
+
+| Component      | Props                                                                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BadgeCell`    | `label: string`, `tone?: CellTone` (default `"neutral"`), `className?: string`                                                                                       |
+| `ProgressCell` | `value: number`, `label: string`, `max?: number` (default `100`), `tone?: CellTone` (default `"info"`), `formatValue?: (value, max) => string`, `className?: string` |
+| `CellTrigger`  | `children`, `ariaLabel?: string`, `variant?: "text" \| "button"` (default `"text"`), `className?: string`                                                            |
+
+`ProgressCell` renders a `role="progressbar"` and shows a rounded percentage
+unless `formatValue` is given.
+
+## Tones
+
+`CellTone` is `"neutral" | "info" | "success" | "warning" | "danger"`.
+`cellToneColors` maps each tone to the colour the kit uses; edit it in
+`cells/types.ts` to match your palette.
+
+```tsx
+import { cellToneColors } from "./gigatable/cells";
+
+<span style={{ color: cellToneColors.warning }}>Late</span>;
+```
+
+## Building Your Own Overlay
+
+`useCellOverlay(cellRef, panelRef, { gap, onDismiss })` positions a portalled
+panel against the edited cell, below it when it fits and above otherwise,
+keeps it there while the grid scrolls, copies the grid's theme variables onto
+it, and calls `onDismiss` on a pointer press outside the panel. The panel needs
+`position: fixed` and must not take a `style` prop of its own. `gap` defaults
+to `6`.
+
+```tsx
+import { useRef } from "react";
+import { createPortal } from "react-dom";
+import { overlayEditor, type GridEditorProps } from "./gigatable";
+import { useCellOverlay } from "./gigatable/cells";
+
+function NotePanel({ value, cellRef, commit, cancel }: GridEditorProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useCellOverlay(cellRef, panelRef, { onDismiss: cancel });
+
+  return createPortal(
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label="Note"
+      className="fixed z-50 rounded-md border border-(--gt-cell-border-color) bg-(--gt-row-bg) p-3"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") cancel();
+      }}
+    >
+      <button type="button" autoFocus onClick={() => commit("")}>
+        Clear note
+      </button>
+      <p>{String(value ?? "")}</p>
+    </div>,
+    document.body,
+  );
+}
+
+export const noteEditor = overlayEditor((props) => <NotePanel {...props} />);
+```
 
 ## Adapt the Source
 
-Treat these files as product-owned examples. Change their markup, styling,
-option content, validation, and overlay layouts to match your application while
-preserving the Gigatable editor contract:
+The kit is yours after it is copied. Change markup, classes, labels and
+behaviour directly in `cells/`. The editors depend only on the public exports
+of your local `./gigatable` barrel (`overlayEditor`, `handleEditorKeyDown`,
+`GridEditor`, `GridEditorProps`), so they keep working as long as those do.
 
-- Keep typed draft changes separate from commits.
-- Keep action and display-only columns out of mutation eligibility.
-- Parse typed clipboard values with `meta.parsePastedValue`.
-- Preserve keyboard operation, accessible names, and visible focus.
-- Cancel overlays when their virtualized trigger unmounts or scrolls away.
-- Mount expensive editors, portals, and listeners only while editing.
-
-For a component not covered by the pack, follow the same lifecycle in
-[Custom Inputs](/docs/custom-inputs) and the mutation rules in
-[Column Metadata](/docs/column-metadata).
+Continue with [Custom Editors](/docs/custom-inputs/) to write editors from
+scratch.

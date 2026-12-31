@@ -1,32 +1,57 @@
-export type { GigatableProps } from "./data-table/gigatable";
 export type {
-  UseGigatableProps,
+  GridSelectionMode,
+  GridCellCoordinates,
+  GridMoveOptions,
+} from "./features/grid-navigation-feature";
+export type { GridEditingState } from "./features/grid-editing-feature";
+export type { GridFillMode } from "./features/grid-fill-feature";
+export type { GridPasteMode } from "./features/grid-clipboard-feature";
+export type { GridHistoryState } from "./features/grid-history-feature";
+export type {
   CellChange,
-  PasteResult,
-} from "./data-table/use-gigatable";
-export type { CellCoordinates } from "./data-table/use-cell-selection";
-export type { Selection } from "./data-table/use-cell-selection";
-export type { CopyBuffer } from "./data-table/parse-copy-data";
+  CellChangeInfo,
+  CellChangeSource,
+  GridBounds,
+  GridCellWrite,
+  GridEditor,
+  GridEditorProps,
+  GridEditStart,
+  GridEditTrigger,
+  GridTextRange,
+  GridMove,
+  RecordedCellChange,
+} from "./features/grid-shared";
 export type {
-  EditableCellInputProps,
-  EditableCellProps,
-} from "./data-table/editable-cell";
-export type {
-  GigatableCellState,
-  GigatableContextValue,
+  GigatableCell,
+  GigatableColumn,
+  GigatableColumnDef,
+  GigatableColumnMeta,
   GigatableFeatures,
-  GigatableRowScroller,
-} from "./data-table/gigatable-context";
-export type {
-  QuickEditBindings,
-  UseQuickEditOptions,
-} from "./data-table/use-quick-edit";
-export type { FillDirection } from "./data-table/use-fill-handle";
+  GigatableHeader,
+  GigatableRow,
+  GigatableTable,
+} from "./gigatable-features";
+export type { GigatableInstance } from "./gigatable-kit";
+export type { GigatableGridProps } from "./grid/gigatable-grid";
+export type { GigatableRowComponentProps } from "./grid/gigatable-row";
 export type { GigatableTheme } from "./theme/types";
 
-export { Gigatable } from "./data-table/gigatable";
-export { EditableCell } from "./data-table/editable-cell";
-export { useGigatable } from "./data-table/use-gigatable";
-export { useGigatableContext } from "./data-table/gigatable-context";
-export { useQuickEdit } from "./data-table/use-quick-edit";
+export { gigatableFeatures } from "./gigatable-features";
+export {
+  applyCellChanges,
+  createGigatableColumnHelper,
+  useGigatable,
+  useGigatableContext,
+} from "./gigatable-kit";
+export {
+  gridCellInputClassName,
+  handleEditorKeyDown,
+  numberEditor,
+  overlayEditor,
+  textEditor,
+} from "./gigatable-editors";
+export { isEditableElement } from "./grid/grid-dom";
+export { useGigatableCellActions } from "./use-gigatable-cell-actions";
+export type { GigatableCellActions } from "./use-gigatable-cell-actions";
+export { parseTsv, serializeTsv } from "./tsv";
 export { themes } from "./theme/presets";
